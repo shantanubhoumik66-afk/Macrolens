@@ -1,11 +1,8 @@
-import urllib.request,json
-UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-codes=["Z2026","F2027","G2027","H2027"]
-tick=[f"MCX:{s}{c}" for s in ["CRUDEOIL","NATURALGAS","GOLD","SILVER","COPPER","ZINC"] for c in codes]
-tick+=["MCX:CRUDEOIL2!","FX_IDC:XAUINR","TVC:GOLD","TVC:USOIL","FX_IDC:USDINR"]
-body=json.dumps({"symbols":{"tickers":tick,"query":{"types":[]}},"columns":["name","description","close","volume","expiration","open_interest"]}).encode()
-for url in ["https://scanner.tradingview.com/global/scan"]:
-    try:
-        r=urllib.request.urlopen(urllib.request.Request(url,data=body,headers={"User-Agent":UA,"Content-Type":"application/json","Origin":"https://www.tradingview.com","Referer":"https://www.tradingview.com/"}),timeout=30).read()
-        print("OK",r[:5000])
-    except Exception as e: print("FAIL",url,e)
+import sys,os,json,gzip,base64;sys.path.insert(0,"scripts")
+import fetch
+fetch.fetch_futures()
+print("STATUS",fetch.STATUS)
+d=json.load(open("site/data/futures.json"))
+it=d["items"];print("N",len(it),"back",sum(x["st"]=="back" for x in it))
+for x in it[:3]+[x for x in it if x["t"]!="stk"][:6]: print("S",json.dumps(x)[:400])
+print("B64",base64.b64encode(gzip.compress(json.dumps(d).encode())).decode())
