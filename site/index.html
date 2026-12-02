@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MacroLens — News & Data</title>
+<meta name="description" content="Market news, economic data and release calendar with what-moves-if scenarios — linked to your study chapters.">
+<meta name="theme-color" content="#00463c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f8f7,#0c1311);--card:light-dark(#fff,#15201c);--ink:light-dark(#10201c,#e6eee9);--mut:light-dark(#5a6b66,#97a9a2);--line:light-dark(#e1e8e5,#24322d);--g:#00463c;--acc:light-dark(#00463c,#9be3bd);--up:light-dark(#0a8a5a,#4fd69a);--dn:light-dark(#d2462f,#ff8a74);--warn:light-dark(#a86a00,#f2c46b);--chip:light-dark(#eef3f1,#1d2a26);--pg:light-dark(#e6f5c8,#183a2b);--vio:light-dark(#5b3fc4,#c3b2ff)}
+*{box-sizing:border-box}html,body{margin:0}body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif;background:var(--bg);color:var(--ink);padding-bottom:78px}
+a{color:var(--acc)}button,input{font:inherit;color:inherit}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 14px 8px}
+.top{display:flex;align-items:center;gap:9px}.logo{width:34px;height:34px;flex:0 0 auto}.logo img{display:block;width:34px;height:34px}
+h1{font-size:17px;margin:0;flex:1;line-height:1.2}h1 small{display:block;font-size:11.5px;color:var(--mut);font-weight:500}
+.lang{display:flex;gap:4px;margin-top:8px;align-items:center}.lang button{border:1px solid var(--line);background:var(--card);border-radius:20px;padding:4px 10px;font-size:12.5px;cursor:pointer}.lang button[aria-pressed=true]{background:var(--g);color:#fff;border-color:var(--g)}
+#upd{margin-left:auto;font-size:11.5px;color:var(--mut);text-align:right}
+.ticker{display:flex;gap:8px;overflow-x:auto;padding:10px 14px;scrollbar-width:none}.ticker::-webkit-scrollbar{display:none}
+.tk{flex:0 0 auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:7px 11px;min-width:112px;text-decoration:none;color:inherit}.tk b{display:block;font-size:12px;color:var(--mut);font-weight:600}.tk span{font-weight:700;font-size:15px}.tk i{font-style:normal;font-size:12px;margin-left:4px}.tk.stale{opacity:.6}
+.up{color:var(--up)}.dn{color:var(--dn)}
+main{padding:0 14px;max-width:780px;margin:0 auto}
+h2{font-size:16px;margin:18px 0 8px;display:flex;align-items:center;gap:8px}h2 .more{margin-left:auto;font-size:12.5px;font-weight:600;color:var(--acc);background:none;border:0;cursor:pointer}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 13px;margin:9px 0}
+.next{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.next::-webkit-scrollbar{display:none}.next .card{flex:0 0 230px;margin:0}
+.ev-t{font-size:12px;color:var(--mut)}.ev-n{font-weight:700;margin:2px 0;line-height:1.3}.cd{font-size:12.5px;color:var(--warn);font-weight:700}
+.imp{letter-spacing:1px;font-size:11px}.imp .on{color:#ff6f59}.imp .off{color:var(--line)}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;border:1px solid var(--line);background:var(--card);border-radius:20px;padding:5px 11px;font-size:13px;cursor:pointer}.chip[aria-pressed=true]{background:var(--g);color:#fff;border-color:var(--g)}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:10px;background:var(--chip);color:var(--acc);margin-right:4px;cursor:pointer;border:0}
+.news .src{font-size:12px;color:var(--mut)}.news h3{font-size:15px;margin:3px 0 6px;line-height:1.35}.hl{color:inherit;text-decoration:none}.hl:hover{text-decoration:underline}
+.why{background:var(--pg);border-radius:10px;padding:8px 10px;font-size:13.5px}.why b{color:var(--acc)}
+.imps{margin-top:7px;display:flex;flex-wrap:wrap;gap:5px;align-items:center}.ib{font-size:12px;font-weight:700;padding:2px 8px;border-radius:8px;border:1.5px solid;white-space:nowrap}.ib.up{border-color:var(--up)}.ib.dn{border-color:var(--dn)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}@media(min-width:620px){.grid{grid-template-columns:1fr 1fr 1fr}}
+.dc{margin:0}.dc .nm{font-size:12.5px;color:var(--mut);font-weight:600;line-height:1.3;min-height:2.6em}.dc .v{font-size:21px;font-weight:800;margin:2px 0}.dc .pv{font-size:12px;color:var(--mut)}
+.spark{display:block;width:100%;height:30px;margin-top:4px}.upd{font-size:11px;color:var(--mut);margin-top:3px}
+.ext{font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap}
+.day{font-weight:700;font-size:13px;color:var(--acc);padding:12px 0 2px}.day.today{color:#ff6f59}
+details.x summary{cursor:pointer;list-style:none}details.x summary::-webkit-details-marker{display:none}
+.evr{border-bottom:1px solid var(--line)}.evr.past{opacity:.6}.evh{display:flex;gap:8px;padding:10px 0;font-size:13.5px}.evh .tm{flex:0 0 46px;color:var(--mut);font-size:12.5px}.evh .mid{flex:1;min-width:0}.evh .nums{text-align:right;white-space:nowrap;font-size:12.5px}.evh .nums b{font-size:14px}.exp{padding:0 0 12px}
+.tap{font-size:11px;color:var(--vio);font-weight:700}.evr[open] .tap{display:none}
+.scen{margin-top:8px;border:1.5px solid light-dark(#c9b8f0,#4b3f7a);border-radius:12px;padding:9px 10px;background:light-dark(#f6f2ff,#1c1830)}.sh{font-weight:800;font-size:13.5px;color:var(--vio);margin-bottom:6px}.sg{display:grid;grid-template-columns:1fr 1fr;gap:7px}@media(max-width:360px){.sg{grid-template-columns:1fr}}.sc{border-radius:9px;padding:7px 8px;background:var(--card);border:1px solid var(--line)}.sl{font-size:12.5px;font-weight:700;margin-bottom:5px;line-height:1.3}.si{display:flex;flex-wrap:wrap;gap:4px}.si .ib{font-size:11.5px;padding:1px 6px}.sn{font-size:11.5px;color:var(--mut);margin-top:6px}
+.search{width:100%;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:9px 12px;margin:4px 0 8px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:6}
+nav button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:1px;font-size:11.5px;color:var(--mut);cursor:pointer;padding:4px 0}nav button svg{width:22px;height:22px}nav button[aria-current=page]{color:var(--acc);font-weight:700}
+.en2{display:block;font-size:.88em;color:var(--mut);font-weight:500}
+.note{font-size:12.5px;color:var(--mut);border:1px dashed var(--line);border-radius:12px;padding:10px 12px;margin:14px 0}
+.srcrow{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}.srcrow:last-child{border:0}.srcrow em{font-style:normal;font-size:12px;text-align:right}
+.ok{color:var(--up);font-weight:700}.bad{color:var(--warn);font-weight:700}
+.chrow{display:flex;align-items:center;gap:10px}.chrow .ic{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font-size:19px;background:var(--chip);flex:0 0 auto}.chrow .cn{flex:1}.chrow .cn small{display:block;color:var(--mut);font-size:12.5px}
+.badge{font-size:11px;font-weight:700;border-radius:8px;padding:1px 6px;background:var(--chip);color:var(--mut)}.badge.live{background:light-dark(#e3f6ec,#123224);color:var(--up)}.badge.soon{background:light-dark(#fff1e0,#3a2a12);color:var(--warn)}
+.empty{text-align:center;color:var(--mut);padding:30px 10px}
+.loading{padding:40px 0;text-align:center;color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+ <div class="top"><div class="logo"><img src="icon.svg" alt=""></div><h1 id="ttl">MacroLens</h1></div>
+ <div class="lang" role="group" aria-label="Language"><button data-lang="bn">বাংলা</button><button data-lang="en">English</button><button data-lang="both">দুটোই</button><span id="upd"></span></div>
+</header>
+<div class="ticker" id="ticker" aria-label="Prices"></div>
+<main id="view"><div class="loading">Loading…</div></main>
+<nav id="nav"></nav>
+<script src="knowledge.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

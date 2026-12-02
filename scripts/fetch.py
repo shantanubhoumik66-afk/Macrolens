@@ -1,0 +1,426 @@
+#!/usr/bin/env python3
+"""MacroLens data collector.
+
+Runs on GitHub Actions every hour. Uses only the Python standard library.
+Writes JSON files into site/data/ which the app reads.
+Each source is independent: if one fails, the others still update and the
+last good value is kept (read back from the live site).
+"""
+import csv, io, json, os, re, sys, time, urllib.parse, urllib.request
+from datetime import datetime, timedelta, timezone, date
+from email.utils import parsedate_to_datetime
+from xml.etree import ElementTree as ET
+from zoneinfo import ZoneInfo
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "site", "data")
+os.makedirs(OUT, exist_ok=True)
+UTC, IST, NY, CN = timezone.utc, ZoneInfo("Asia/Kolkata"), ZoneInfo("America/New_York"), ZoneInfo("Asia/Shanghai")
+NOW = datetime.now(UTC)
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+LIVE = os.environ.get("LIVE_URL", "").rstrip("/")  # e.g. https://user.github.io/Macrolens
+STATUS = {}
+MANUAL = json.load(open(os.path.join(ROOT, "scripts", "manual.json"), encoding="utf-8"))
+
+
+def get(url, timeout=25, headers=None, tries=2):
+    h = {"User-Agent": UA, "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9"}
+    h.update(headers or {})
+    last = None
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
+                return r.read()
+        except Exception as e:  # noqa
+            last = e
+            time.sleep(2 + i * 3)
+    raise last
+
+
+def ok(name, msg="ok"):
+    STATUS[name] = {"ok": True, "msg": msg}
+
+
+def bad(name, err):
+    STATUS[name] = {"ok": False, "msg": str(err)[:200]}
+    print(f"[warn] {name}: {err}", file=sys.stderr)
+
+
+def load_prev(fn):
+    """Last published copy (from the live site) so values survive a failed source."""
+    if not LIVE:
+        return {}
+    try:
+        return json.loads(get(f"{LIVE}/data/{fn}?t={int(time.time())}", timeout=15, tries=1))
+    except Exception as e:
+        print(f"[info] no previous {fn}: {e}", file=sys.stderr)
+        return {}
+
+
+def save(fn, obj):
+    with open(os.path.join(OUT, fn), "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+
+
+# --------------------------------------------------------------------------- prices
+PRICES = [
+    # id, name, yahoo symbol, unit, link
+    ("brent", "Brent crude", "BZ=F", "$/bbl", "https://finance.yahoo.com/quote/BZ%3DF"),
+    ("wti", "WTI crude", "CL=F", "$/bbl", "https://finance.yahoo.com/quote/CL%3DF"),
+    ("natgas", "Natural gas", "NG=F", "$/MMBtu", "https://finance.yahoo.com/quote/NG%3DF"),
+    ("gold", "Gold", "GC=F", "$/oz", "https://finance.yahoo.com/quote/GC%3DF"),
+    ("silver", "Silver", "SI=F", "$/oz", "https://finance.yahoo.com/quote/SI%3DF"),
+    ("copper", "Copper", "HG=F", "$/lb", "https://finance.yahoo.com/quote/HG%3DF"),
+    ("aluminium", "Aluminium", "ALI=F", "$/t", "https://finance.yahoo.com/quote/ALI%3DF"),
+    ("usdinr", "USD/INR", "INR=X", "₹", "https://finance.yahoo.com/quote/INR%3DX"),
+    ("dxy", "Dollar index", "DX-Y.NYB", "", "https://finance.yahoo.com/quote/DX-Y.NYB"),
+    ("nifty", "Nifty 50", "^NSEI", "", "https://www.nseindia.com/"),
+    ("banknifty", "Bank Nifty", "^NSEBANK", "", "https://www.nseindia.com/"),
+    ("us10y", "US 10Y yield", "^TNX", "%", "https://finance.yahoo.com/quote/%5ETNX"),
+]
+
+
+def yahoo(sym):
+    hosts = ["query1", "query2"]
+    err = None
+    for hst in hosts:
+        try:
+            url = f"https://{hst}.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=1mo&interval=1d"
+            j = json.loads(get(url, tries=1))
+            r = j["chart"]["result"][0]
+            m = r["meta"]
+            closes = [c for c in r["indicators"]["quote"][0]["close"] if c is not None]
+            price = m.get("regularMarketPrice") or closes[-1]
+            prev = m.get("chartPreviousClose") if len(closes) < 2 else closes[-2]
+            # daily change: compare to previous daily close
+            if closes and abs(closes[-1] - price) / price < 0.0005 and len(closes) >= 2:
+                prev = closes[-2]
+            elif closes:
+                prev = closes[-1]
+            t = m.get("regularMarketTime")
+            return {"price": price, "prev": prev, "closes": [round(c, 4) for c in closes[-22:]],
+                    "time": datetime.fromtimestamp(t, UTC).isoformat() if t else None}
+        except Exception as e:
+            err = e
+    raise err
+
+
+def fetch_prices():
+    old = {p["id"]: p for p in load_prev("prices.json").get("items", [])}
+    items = []
+    for pid, name, sym, unit, url in PRICES:
+        try:
+            q = yahoo(sym)
+            chg = q["price"] - q["prev"] if q["prev"] else 0
+            items.append({"id": pid, "name": name, "unit": unit, "price": round(q["price"], 4),
+                          "chg": round(chg, 4), "pct": round(chg / q["prev"] * 100, 2) if q["prev"] else 0,
+                          "closes": q["closes"], "time": q["time"], "url": url, "stale": False})
+            ok("price:" + pid)
+        except Exception as e:
+            bad("price:" + pid, e)
+            if pid in old:
+                o = dict(old[pid]); o["stale"] = True; items.append(o)
+        time.sleep(0.4)
+    save("prices.json", {"updated": NOW.isoformat(), "items": items})
+    return {i["id"]: i for i in items}
+
+
+# --------------------------------------------------------------------------- FRED (no key)
+def fred(series, n=40):
+    raw = get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}").decode()
+    rows = list(csv.reader(io.StringIO(raw)))[1:]
+    pts = [(r[0], float(r[1])) for r in rows if len(r) > 1 and r[1] not in (".", "")]
+    return pts[-n:]
+
+
+def yoy(pts):
+    d = {p[0]: p[1] for p in pts}
+    out = []
+    for dt, v in pts:
+        y = str(int(dt[:4]) - 1) + dt[4:]
+        if y in d:
+            out.append((dt, round((v / d[y] - 1) * 100, 2)))
+    return out
+
+
+def diff(pts, scale=1.0):
+    return [(pts[i][0], round((pts[i][1] - pts[i - 1][1]) * scale, 1)) for i in range(1, len(pts))]
+
+
+def thin(pts, step):
+    out = pts[::-1][::step][::-1]
+    return out
+
+
+def item(iid, pts, unit, url, src, decimals=2):
+    pts = pts[-14:]
+    return {"id": iid, "value": round(pts[-1][1], decimals), "prev": round(pts[-2][1], decimals) if len(pts) > 1 else None,
+            "date": pts[-1][0], "unit": unit, "hist": [p[1] for p in pts], "url": url, "src": src}
+
+
+def fetch_data():
+    prev_pub = {d["id"]: d for d in load_prev("data.json").get("items", [])}
+    items = []
+
+    def add(iid, fn):
+        try:
+            it = fn()
+            if it:
+                p = prev_pub.get(iid)
+                # remember when the value last changed (used to fill "actual" in the calendar)
+                if p and p.get("date") == it["date"] and p.get("value") == it["value"]:
+                    it["changed"] = p.get("changed")
+                    it["before"] = p.get("before", it.get("prev"))
+                else:
+                    it["changed"] = NOW.isoformat() if p else None
+                    it["before"] = p.get("value") if p else it.get("prev")
+                items.append(it); ok("data:" + iid, it["date"])
+        except Exception as e:
+            bad("data:" + iid, e)
+            if iid in prev_pub:
+                o = dict(prev_pub[iid]); o["stale"] = True; items.append(o)
+        time.sleep(0.3)
+
+    F = "https://fred.stlouisfed.org/series/"
+    add("us_nfp", lambda: item("us_nfp", diff(fred("PAYEMS", 16)), "K", "https://www.bls.gov/news.release/empsit.toc.htm", "BLS via FRED", 0))
+    add("us_unrate", lambda: item("us_unrate", fred("UNRATE", 14), "%", F + "UNRATE", "BLS via FRED", 1))
+    add("us_cpi", lambda: item("us_cpi", yoy(fred("CPIAUCSL", 30)), "%", "https://www.bls.gov/cpi/", "BLS via FRED", 1))
+    add("us_core_cpi", lambda: item("us_core_cpi", yoy(fred("CPILFESL", 30)), "%", "https://www.bls.gov/cpi/", "BLS via FRED", 1))
+    add("us_gdp", lambda: item("us_gdp", fred("A191RL1Q225SBEA", 12), "%", "https://www.bea.gov/data/gdp/gross-domestic-product", "BEA via FRED", 1))
+    add("fed_funds", lambda: item("fed_funds", thin(fred("DFEDTARU", 400), 30), "%", "https://www.federalreserve.gov/monetarypolicy/openmarket.htm", "Federal Reserve via FRED", 2))
+    add("us_10y2y", lambda: item("us_10y2y", thin(fred("T10Y2Y", 60), 4), "%", F + "T10Y2Y", "FRED", 2))
+    add("us_claims", lambda: item("us_claims", [(d, v / 1000) for d, v in fred("ICSA", 14)], "K", "https://www.dol.gov/ui/data.pdf", "DOL via FRED", 0))
+    add("india_cpi", lambda: item("india_cpi", yoy(fred("INDCPIALLMINMEI", 30)), "%", "https://www.mospi.gov.in/", "MOSPI/OECD via FRED (lags)", 2))
+    add("india_10y", lambda: item("india_10y", fred("INDIRLTLT01STM", 14), "%", "https://www.rbi.org.in/", "OECD via FRED (monthly)", 2))
+    add("eia_crude", fetch_eia_crude)
+    add("eia_gas", fetch_eia_gas)
+    for cid, code, nm in COT:
+        add("cot_" + cid, lambda code=code, cid=cid: fetch_cot(cid, code))
+    # RBI policy rates (kept in scripts/manual.json, updated after each policy)
+    for k, v in MANUAL["rbi"].items():
+        if isinstance(v, dict) and "value" in v:
+            items.append({"id": "rbi_" + k, "value": v["value"], "prev": v.get("prev"), "date": MANUAL["rbi"]["asof"],
+                          "unit": "%", "hist": v.get("hist", []), "url": "https://www.rbi.org.in/", "src": "RBI", "manual": True})
+    save("data.json", {"updated": NOW.isoformat(), "items": items})
+    return {i["id"]: i for i in items}
+
+
+def fetch_eia_crude():
+    key = os.environ.get("EIA_API_KEY")
+    if key:
+        u = ("https://api.eia.gov/v2/petroleum/stoc/wstk/data/?api_key=" + key +
+             "&frequency=weekly&data[0]=value&facets[series][]=WCESTUS1&sort[0][column]=period&sort[0][direction]=desc&length=16")
+        rows = json.loads(get(u))["response"]["data"]
+        pts = sorted((r["period"], float(r["value"])) for r in rows)
+    else:
+        pts = None
+        for s in ("WCESTUS1", "WCRSTUS1"):
+            try:
+                pts = fred(s, 16); break
+            except Exception:
+                continue
+        if not pts:
+            raise RuntimeError("no free weekly crude series (add EIA_API_KEY secret)")
+    ch = [(d, round(v / 1000, 2)) for d, v in diff(pts)]  # thousand bbl -> million bbl
+    it = item("eia_crude", ch, "M bbl", "https://www.eia.gov/petroleum/supply/weekly/", "EIA", 2)
+    it["level"] = round(pts[-1][1] / 1000, 1)
+    return it
+
+
+def fetch_eia_gas():
+    key = os.environ.get("EIA_API_KEY")
+    if key:
+        u = ("https://api.eia.gov/v2/natural-gas/stor/wkly/data/?api_key=" + key +
+             "&frequency=weekly&data[0]=value&facets[series][]=NW2_EPG0_SWO_R48_BCF&sort[0][column]=period&sort[0][direction]=desc&length=16")
+        rows = json.loads(get(u))["response"]["data"]
+        pts = sorted((r["period"], float(r["value"])) for r in rows)
+    else:
+        j = json.loads(get("https://ir.eia.gov/ngs/wngsr.json"))
+        pts = []
+        # tolerate several layouts of the public JSON
+        series = j.get("series") or j.get("data") or j
+        txt = json.dumps(series)
+        for d, v in re.findall(r'"(20\d\d-\d\d-\d\d)"\s*,\s*"?(-?\d+(?:\.\d+)?)', txt):
+            pts.append((d, float(v)))
+        pts = sorted(set(pts))
+        if len(pts) < 3:
+            raise RuntimeError("gas storage JSON layout not recognised (add EIA_API_KEY secret)")
+    ch = diff(pts)
+    it = item("eia_gas", ch, "Bcf", "https://ir.eia.gov/ngs/ngs.html", "EIA", 0)
+    it["level"] = pts[-1][1]
+    return it
+
+
+COT = [("copper", "085692", "Copper"), ("gold", "088691", "Gold"), ("silver", "084691", "Silver"),
+       ("crude", "067651", "WTI crude"), ("natgas", "023651", "Natural gas")]
+
+
+def fetch_cot(cid, code):
+    q = urllib.parse.urlencode({"cftc_contract_market_code": code, "$order": "report_date_as_yyyy_mm_dd DESC", "$limit": 14})
+    rows = json.loads(get("https://publicreporting.cftc.gov/resource/6dca-aqww.json?" + q))
+    pts = sorted((r["report_date_as_yyyy_mm_dd"][:10],
+                  (float(r["noncomm_positions_long_all"]) - float(r["noncomm_positions_short_all"])) / 1000) for r in rows)
+    return item("cot_" + cid, pts, "K contracts", "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm", "CFTC", 1)
+
+
+# --------------------------------------------------------------------------- calendar
+def at(d, hh, mm, tz):
+    return datetime(d.year, d.month, d.day, hh, mm, tzinfo=tz).astimezone(UTC)
+
+
+def biz_days(y, m):
+    d = date(y, m, 1)
+    while d.month == m:
+        if d.weekday() < 5:
+            yield d
+        d += timedelta(days=1)
+
+
+def nth_biz(y, m, n):
+    return list(biz_days(y, m))[n - 1]
+
+
+def last_day(y, m):
+    return (date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1))
+
+
+def last_biz(y, m):
+    return list(biz_days(y, m))[-1]
+
+
+def bls_dates():
+    """NFP and CPI dates from the official BLS release calendar (ICS)."""
+    out = {"nfp": [], "us_cpi": []}
+    try:
+        txt = get("https://www.bls.gov/schedule/news_release/bls.ics", headers={"Accept": "text/calendar"}).decode("utf-8", "ignore")
+        txt = re.sub(r"\r?\n[ \t]", "", txt)
+        for ev in txt.split("BEGIN:VEVENT")[1:]:
+            s = re.search(r"SUMMARY[^:]*:(.*)", ev); d = re.search(r"DTSTART[^:]*:(\d{8})T?(\d{4})?", ev)
+            if not s or not d:
+                continue
+            day = datetime.strptime(d.group(1), "%Y%m%d").date()
+            if "Employment Situation" in s.group(1):
+                out["nfp"].append(day)
+            elif s.group(1).strip().startswith("Consumer Price Index"):
+                out["us_cpi"].append(day)
+        ok("calendar:bls", f"{len(out['nfp'])} NFP, {len(out['us_cpi'])} CPI dates")
+    except Exception as e:
+        bad("calendar:bls", e)
+    return out
+
+
+def build_calendar(data):
+    start, end = (NOW - timedelta(days=3)).date(), (NOW + timedelta(days=24)).date()
+    ev = []
+
+    def E(eid, when, approx=False):
+        if start <= when.astimezone(IST).date() <= end:
+            ev.append({"id": eid, "ts": when.isoformat(), "approx": approx})
+
+    d = start
+    while d <= end:
+        wd = d.weekday()
+        if wd == 1: E("api_crude", at(d, 16, 30, NY))
+        if wd == 2: E("eia_crude", at(d, 10, 30, NY))
+        if wd == 3: E("eia_gas", at(d, 10, 30, NY)); E("us_claims", at(d, 8, 30, NY))
+        if wd == 4: E("rig_count", at(d, 13, 0, NY)); E("cot", at(d, 15, 30, NY))
+        d += timedelta(days=1)
+    months = sorted({(start.year, start.month), (end.year, end.month)} | {((start + timedelta(days=k)).year, (start + timedelta(days=k)).month) for k in range(0, 30)})
+    bls = bls_dates()
+    for y, m in months:
+        E("ism_mfg", at(nth_biz(y, m, 1), 10, 0, NY)); E("ism_svc", at(nth_biz(y, m, 3), 10, 0, NY))
+        E("india_pmi", at(nth_biz(y, m, 1), 10, 30, IST)); E("india_svc_pmi", at(nth_biz(y, m, 3), 10, 30, IST))
+        E("china_nbs_pmi", at(last_day(y, m), 9, 30, CN)); E("china_sp_pmi", at(nth_biz(y, m, 1), 9, 45, CN))
+        E("india_cpi", at(date(y, m, 12), 16, 0, IST))
+        if m in (2, 5, 8, 11): E("india_gdp", at(last_biz(y, m), 16, 0, IST))
+        if not bls["nfp"]:
+            fri = next(x for x in biz_days(y, m) if x.weekday() == 4)
+            E("us_nfp", at(fri, 8, 30, NY), approx=True)
+    for x in bls["nfp"]: E("us_nfp", at(x, 8, 30, NY))
+    for x in bls["us_cpi"]: E("us_cpi", at(x, 8, 30, NY))
+    for s in MANUAL["rbi_decisions"]: E("rbi_policy", at(date.fromisoformat(s), 10, 0, IST))
+    for s in MANUAL["fomc_decisions"]: E("fomc", at(date.fromisoformat(s), 14, 0, NY))
+    for x in MANUAL.get("extra_events", []): E(x["id"], datetime.fromisoformat(x["ts"]).astimezone(UTC), x.get("approx", False))
+
+    # attach previous / actual from the data we have
+    link = {"us_nfp": "us_nfp", "us_cpi": "us_cpi", "eia_crude": "eia_crude", "eia_gas": "eia_gas", "us_claims": "us_claims",
+            "cot": "cot_copper", "rbi_policy": "rbi_repo", "fomc": "fed_funds", "india_cpi": "india_cpi"}
+    for e in ev:
+        di = data.get(link.get(e["id"], ""))
+        if not di:
+            continue
+        ts = datetime.fromisoformat(e["ts"])
+        ch = datetime.fromisoformat(di["changed"]) if di.get("changed") else None
+        if ts <= NOW and ch and ch >= ts - timedelta(hours=2):
+            e["actual"], e["prev"] = di["value"], di.get("before", di.get("prev"))
+        else:
+            e["prev"] = di["value"]
+        e["unit"] = di.get("unit", "")
+    ev.sort(key=lambda e: e["ts"])
+    save("calendar.json", {"updated": NOW.isoformat(), "events": ev})
+
+
+# --------------------------------------------------------------------------- news
+NEWS = [  # chapter, query
+    ("rbi", "RBI monetary policy repo rate"), ("rbi", "India inflation CPI RBI"),
+    ("macro", "US jobs report nonfarm payrolls"), ("macro", "US inflation CPI Federal Reserve"),
+    ("macro", "India GDP PMI economy"), ("bond", "India bond yields G-sec"), ("bond", "US Treasury yields"),
+    ("fx", "rupee dollar forex"), ("fx", "dollar index DXY"),
+    ("crude", "crude oil prices OPEC Brent"), ("crude", "EIA crude inventories"), ("crude", "natural gas prices Henry Hub LNG"),
+    ("metal", "copper prices LME"), ("metal", "aluminium zinc nickel prices"), ("metal", "China PMI stimulus metals demand"),
+    ("gold", "gold prices"), ("gold", "silver prices"),
+]
+
+
+def fetch_news():
+    old = load_prev("news.json").get("items", [])
+    seen, items = set(), []
+    for ch, q in NEWS:
+        try:
+            url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": q + " when:2d", "hl": "en-IN", "gl": "IN", "ceid": "IN:en"})
+            root = ET.fromstring(get(url))
+            for it in root.iter("item"):
+                title = (it.findtext("title") or "").strip()
+                src = (it.findtext("source") or "").strip()
+                if src and title.endswith(" - " + src):
+                    title = title[: -len(src) - 3]
+                key = re.sub(r"\W+", "", title.lower())[:70]
+                if not title or key in seen:
+                    continue
+                seen.add(key)
+                try:
+                    ts = parsedate_to_datetime(it.findtext("pubDate")).astimezone(UTC).isoformat()
+                except Exception:
+                    ts = NOW.isoformat()
+                items.append({"ch": ch, "t": title, "u": it.findtext("link"), "s": src or "News", "ts": ts})
+            ok("news:" + q)
+        except Exception as e:
+            bad("news:" + q, e)
+        time.sleep(0.6)
+    try:  # RBI's own press releases
+        root = ET.fromstring(get("https://www.rbi.org.in/pressreleases_rss.xml"))
+        for it in list(root.iter("item"))[:15]:
+            title = (it.findtext("title") or "").strip()
+            try:
+                ts = parsedate_to_datetime(it.findtext("pubDate")).astimezone(UTC).isoformat()
+            except Exception:
+                ts = NOW.isoformat()
+            items.append({"ch": "rbi", "t": title, "u": it.findtext("link"), "s": "RBI press release", "ts": ts, "official": True})
+        ok("news:rbi-rss")
+    except Exception as e:
+        bad("news:rbi-rss", e)
+    if len(items) < 10:  # sources down: keep the last published list
+        items = old or items
+    items = [i for i in items if i["ts"] >= (NOW - timedelta(days=4)).isoformat()]
+    items.sort(key=lambda i: i["ts"], reverse=True)
+    save("news.json", {"updated": NOW.isoformat(), "items": items[:220]})
+
+
+if __name__ == "__main__":
+    prices = fetch_prices()
+    data = fetch_data()
+    build_calendar(data)
+    fetch_news()
+    save("status.json", {"updated": NOW.isoformat(), "sources": STATUS})
+    good = sum(1 for s in STATUS.values() if s["ok"])
+    print(f"done: {good}/{len(STATUS)} sources ok")

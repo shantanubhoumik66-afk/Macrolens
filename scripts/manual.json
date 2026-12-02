@@ -1,0 +1,13 @@
+{
+  "_note": "Values that have no free automatic source. Claude updates these after each RBI policy.",
+  "rbi": {
+    "asof": "2026-10-07",
+    "stance": {"en": "Calibrated tightening", "bn": "Calibrated tightening (ধীরে কড়াকড়ি)"},
+    "repo": {"value": 5.50, "prev": 5.25, "hist": [6.25, 6.0, 5.5, 5.5, 5.25, 5.25, 5.25, 5.25, 5.25, 5.5]},
+    "sdf": {"value": 5.25, "prev": 5.00, "hist": [6.0, 5.75, 5.25, 5.25, 5.0, 5.0, 5.0, 5.0, 5.0, 5.25]},
+    "msf": {"value": 5.75, "prev": 5.50, "hist": [6.5, 6.25, 5.75, 5.75, 5.5, 5.5, 5.5, 5.5, 5.5, 5.75]}
+  },
+  "rbi_decisions": ["2026-12-04", "2027-02-05"],
+  "fomc_decisions": ["2026-12-09", "2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09", "2027-07-28", "2027-09-15", "2027-11-17"],
+  "extra_events": []
+}
