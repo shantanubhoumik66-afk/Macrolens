@@ -347,6 +347,7 @@ function render() {
   document.documentElement.lang = S.lang === "en" ? "en" : "bn";
   document.getElementById("ttl").innerHTML = `MacroLens<small>${W("See the market clearly — news & data", "বাজারকে পরিষ্কার দেখুন — খবর ও ডেটা")}</small>`;
   document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", b.dataset.lang === S.lang));
+  const bk = document.getElementById("backbtn"); if (bk) { bk.hidden = DEPTH === 0 && S.tab === "today"; bk.innerHTML = `← <span>${Ws("Back", "পেছনে")}</span>`; }
   const ub = document.getElementById("upbtn"); if (ub && !ub.disabled) ub.innerHTML = `<i>⟳</i> ${Ws("Update", "আপডেট")}`;
   const nv = document.getElementById("newver"); if (nv) nv.firstChild.textContent = Ws("✨ New version available ", "✨ নতুন ভার্সন এসেছে ");
   const nb = document.getElementById("newverbtn"); if (nb) nb.textContent = Ws("Update now", "এখনই আপডেট");
@@ -365,7 +366,18 @@ function render() {
   const qi = document.getElementById("q");
   if (qi) qi.addEventListener("input", e => { S.q = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("q"); n.focus(); n.setSelectionRange(pos, pos); });
 }
-const go = (tab, filter = "all") => { S.tab = tab; S.filter = filter; render(); scrollTo(0, 0); try { history.replaceState(null, "", "#" + tab); } catch (e) {} };
+let DEPTH = 0;  // how many in-app pages we can go back
+const go = (tab, filter = "all") => {
+  if (tab === S.tab && filter === S.filter) { scrollTo(0, 0); return; }
+  try { history.replaceState({tab: S.tab, filter: S.filter, y: scrollY, d: DEPTH}, "", "#" + S.tab); history.pushState({tab, filter, y: 0, d: DEPTH + 1}, "", "#" + tab); DEPTH++; } catch (e) {}
+  S.tab = tab; S.filter = filter; render(); scrollTo(0, 0);
+};
+window.addEventListener("popstate", ev => {
+  const st = ev.state; if (!st || !V[st.tab]) return;
+  const s = document.querySelector(".sheet"); if (s) s.remove();
+  S.tab = st.tab; S.filter = st.filter || "all"; DEPTH = st.d || 0; render(); scrollTo(0, st.y || 0);
+});
+try { history.replaceState({tab: S.tab, filter: "all", y: 0, d: 0}, "", location.hash || "#" + S.tab); } catch (e) {}
 document.addEventListener("click", e => {
   const bb = e.target.closest("[data-bell]");
   if (bb) { e.preventDefault(); e.stopPropagation(); beep(0); openBell(bb.dataset.bell); return; }
@@ -387,9 +399,10 @@ document.addEventListener("click", e => {
   if (!t) return;
   if (t.dataset.pick != null) { e.stopPropagation(); const r = document.getElementById("qres"); r.innerHTML = t.dataset.ans === "1" ? `<span class="up">✓ ${Ws("Right!", "ঠিক!")}</span> ${Ws("Tap the card to flip back.", "ফিরতে কার্ডে ট্যাপ করুন।")}` : `<span class="dn">✗ ${Ws("Not quite — check the scenario box.", "হয়নি — সিনারিও বক্স দেখুন।")}</span>`; return; }
   if (t.id === "upbtn" || t.id === "newverbtn") { updateNow(t); return; }
+  if (t.id === "backbtn") { if (DEPTH > 0) history.back(); else go("today"); return; }
   if (t.dataset.lang) { S.lang = t.dataset.lang; store.set("ml-lang", S.lang); render(); return; }
   if (t.dataset.go) { go(t.dataset.go); return; }
-  if (t.dataset.f) { S.filter = t.dataset.f; render(); return; }
+  if (t.dataset.f) { go(S.tab, t.dataset.f); return; }
   if (t.dataset.f2) { go("news", t.dataset.f2); return; }
   if (t.dataset.ch) { e.preventDefault(); go(S.tab === "today" || S.tab === "more" ? "news" : S.tab, t.dataset.ch); }
 });
