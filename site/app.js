@@ -29,11 +29,24 @@ const signed = (v, d) => (v > 0 ? "+" : "") + num(v, d);
 const CHANGE_UNITS = {api_crude: 1, eia_crude: 1, eia_gas: 1, us_nfp: 1, cot_copper: 1, cot_gold: 1, cot_silver: 1, cot_crude: 1, cot_natgas: 1};
 function dv(id, v, unit) {
   if (v == null) return "—";
-  const d = /cot_|eia_crude|_pmi|ism_|india_gdp/.test(id) ? 1 : /us_nfp|eia_gas|us_claims|rig_count/.test(id) ? 0 : 2;
+  const d = /eia_crude|api_crude/.test(id) ? 3 : /cot_|_pmi|ism_|india_gdp/.test(id) ? 1 : /us_nfp|eia_gas|us_claims|rig_count/.test(id) ? 0 : 2;
   const s = CHANGE_UNITS[id] ? signed(v, d) : num(v, d);
   return unit === "%" ? s + "%" : unit ? `${s} ${esc(unit)}` : s;
 }
 
+/* ---------------- updates ---------------- */
+let APPV = null;
+async function checkVersion() {
+  try { const r = await fetch("version.json?t=" + Date.now(), {cache: "no-store"}); const v = (await r.json()).v;
+    if (APPV === null) APPV = v; else if (v !== APPV) document.getElementById("newver").hidden = false;
+    return v; } catch (e) { return null; }
+}
+async function updateNow(btn) {
+  if (btn) { btn.classList.add("spin"); btn.disabled = true; }
+  try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (e) {}
+  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) {}
+  location.replace(location.pathname + "?u=" + Date.now() + location.hash);
+}
 /* ---------------- loading ---------------- */
 async function j(f) { const r = await fetch(`data/${f}?t=${Math.floor(Date.now() / 300000)}`); if (!r.ok) throw new Error(f); return r.json(); }
 async function load() {
@@ -71,12 +84,12 @@ function scBox(e, compact) {
 }
 function nums(e) {
   const id = e.id === "cot" ? "cot_copper" : e.id, past = new Date(e.ts) < Date.now();
-  const pv = e.prev != null ? dv(id, e.prev, e.unit) : e.prev_txt ? esc(e.prev_txt) : "—";
+  const pv = e.prev_exact ? esc(e.prev_exact) : e.prev != null ? dv(id, e.prev, e.unit) : e.prev_txt ? esc(e.prev_txt) : "—";
   let act = "—";
   if (e.actual != null) {
     const ref = e.fc != null && !isNaN(parseFloat(e.fc)) ? parseFloat(e.fc) : e.prev;
     const cls = ref == null ? "" : e.actual > ref ? "up" : e.actual < ref ? "dn" : "";
-    act = `<b class="${cls}">${dv(id, e.actual, e.unit)}</b>`;
+    act = `<b class="${cls}">${e.act_exact ? esc(e.act_exact) : dv(id, e.actual, e.unit)}</b>`;
   } else if (e.act_txt) act = `<b>${esc(e.act_txt)}</b>`;
   else if (past) act = `<span class="pend">${Ws("updating…", "আপডেট হচ্ছে…")}</span>`;
   const k = EVENTS[e.id] || {}, su = e.src_url || k.u;
@@ -97,7 +110,7 @@ function newsCard(n) {
 function dataCard(d) {
   const k = DATA_INFO[d.id]; if (!k) return "";
   const ch = d.prev != null ? d.value - d.prev : 0;
-  return `<div class="card dc"><div class="nm">${w(k.n)}</div><div class="v">${dv(d.id, d.value, d.unit)}</div><div class="pv">${Ws("Prev", "আগের")}: ${dv(d.id, d.prev, d.unit)}${!k.bars && ch ? ` <span class="${ch > 0 ? "up" : "dn"}">${ch > 0 ? "▲" : "▼"}</span>` : ""}${d.level != null ? ` · ${Ws("level", "মোট")} ${num(d.level, 1)}` : ""}</div>${spark(d.hist, k.bars, k.inv)}<div class="upd">${esc(d.date)}${d.stale ? " ⚠" : ""} · ${ext(d.url, esc(d.src || Ws("Source", "সোর্স")))}</div></div>`;
+  return `<div class="card dc"><div class="nm">${w(k.n)}</div><div class="v">${d.value_txt ? esc(d.value_txt) : dv(d.id, d.value, d.unit)}</div><div class="pv">${Ws("Prev", "আগের")}: ${d.prev_txt ? esc(d.prev_txt) : dv(d.id, d.prev, d.unit)}${!k.bars && ch ? ` <span class="${ch > 0 ? "up" : "dn"}">${ch > 0 ? "▲" : "▼"}</span>` : ""}${d.level != null ? ` · ${Ws("level", "মোট")} ${num(d.level, 1)}` : ""}</div>${spark(d.hist, k.bars, k.inv)}<div class="upd">${esc(d.date)}${d.stale ? " ⚠" : ""} · ${ext(d.url, esc(d.src || Ws("Source", "সোর্স")))}</div></div>`;
 }
 function chips() {
   return `<div class="chips">${[["all", {en: "All", bn: "সব"}, "🗂️"], ...Object.entries(CHAPTERS).map(([k, v]) => [k, v, v.ic])].map(([k, v, ic]) => `<button class="chip" data-f="${k}" aria-pressed="${S.filter === k}">${ic} ${ws(v)}</button>`).join("")}</div>`;
@@ -167,7 +180,7 @@ const V = {
  <h2>📲 ${W("Install on your phone", "ফোনে ইনস্টল করুন")}</h2><div class="card" style="font-size:13.5px">${W("Android (Chrome): menu ⋮ → <b>Add to Home screen</b> / Install app.<br>iPhone (Safari): Share → <b>Add to Home Screen</b>.<br>Computer (Chrome/Edge): install icon in the address bar.", "Android (Chrome): মেনু ⋮ → <b>Add to Home screen</b> / Install app।<br>iPhone (Safari): Share → <b>Add to Home Screen</b>।<br>কম্পিউটার (Chrome/Edge): অ্যাড্রেস বারের ইনস্টল আইকন।")}</div>
  <h2>🔌 ${W("Data sources", "ডেটা সোর্স")} <span class="badge ${good === names.length ? "live" : "soon"}">${good}/${names.length} ${Ws("working", "চালু")}</span></h2>
  <div class="card">${names.map(n => `<div class="srcrow"><span>${esc(n)}</span><em class="${src[n].ok ? "ok" : "bad"}">${src[n].ok ? "✓" : "⚠"} ${esc(src[n].msg)}</em></div>`).join("") || `<div class="empty">—</div>`}</div>
- <div class="note">${W("Updated automatically every hour by GitHub (free). Prices are delayed, not live ticks. Not investment advice — for study.", "GitHub প্রতি ঘণ্টায় নিজে আপডেট করে (ফ্রি)। দাম বিলম্বিত, লাইভ টিক নয়। বিনিয়োগ পরামর্শ নয় — পড়াশোনার জন্য।")}<br>${Ws("Last update", "শেষ আপডেট")}: ${D.status.updated ? fmtT(D.status.updated, {day: "numeric", month: "short"}) + " · " + hm(D.status.updated) + " IST" : "—"}</div>`;
+ <div class="note">${W("Updated automatically every hour by GitHub (free). Prices are delayed, not live ticks. Not investment advice — for study.", "GitHub প্রতি ঘণ্টায় নিজে আপডেট করে (ফ্রি)। দাম বিলম্বিত, লাইভ টিক নয়। বিনিয়োগ পরামর্শ নয় — পড়াশোনার জন্য।")}<br>${ext("https://github.com/shantanubhoumik66-afk/Macrolens/actions/workflows/update.yml", Ws("Collect fresh data now (GitHub → Run workflow)", "এখনই নতুন ডেটা আনুন (GitHub → Run workflow)"))}<br>${Ws("Last update", "শেষ আপডেট")}: ${D.status.updated ? fmtT(D.status.updated, {day: "numeric", month: "short"}) + " · " + hm(D.status.updated) + " IST" : "—"}</div>`;
   }
 };
 
@@ -181,6 +194,9 @@ function render() {
   document.documentElement.lang = S.lang === "en" ? "en" : "bn";
   document.getElementById("ttl").innerHTML = `MacroLens<small>${W("See the market clearly — news & data", "বাজারকে পরিষ্কার দেখুন — খবর ও ডেটা")}</small>`;
   document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", b.dataset.lang === S.lang));
+  const ub = document.getElementById("upbtn"); if (ub && !ub.disabled) ub.innerHTML = `<i>⟳</i> ${Ws("Update", "আপডেট")}`;
+  const nv = document.getElementById("newver"); if (nv) nv.firstChild.textContent = Ws("✨ New version available ", "✨ নতুন ভার্সন এসেছে ");
+  const nb = document.getElementById("newverbtn"); if (nb) nb.textContent = Ws("Update now", "এখনই আপডেট");
   document.getElementById("upd").textContent = D.upd.prices ? `${Ws("Updated", "আপডেট")} ${ago(D.upd.prices)}` : "";
   { const tk = D.prices.map(tkHTML).join(""); document.getElementById("ticker").innerHTML = tk + tk; }
   const open = [...document.querySelectorAll("details[open]")].map(d => [...d.parentNode.children].indexOf(d));
@@ -197,6 +213,7 @@ document.addEventListener("click", e => {
   if (!t && fl && !e.target.closest("a")) { fl.classList.toggle("f"); return; }
   if (!t) return;
   if (t.dataset.pick != null) { e.stopPropagation(); const r = document.getElementById("qres"); r.innerHTML = t.dataset.ans === "1" ? `<span class="up">✓ ${Ws("Right!", "ঠিক!")}</span> ${Ws("Tap the card to flip back.", "ফিরতে কার্ডে ট্যাপ করুন।")}` : `<span class="dn">✗ ${Ws("Not quite — check the scenario box.", "হয়নি — সিনারিও বক্স দেখুন।")}</span>`; return; }
+  if (t.id === "upbtn" || t.id === "newverbtn") { updateNow(t); return; }
   if (t.dataset.lang) { S.lang = t.dataset.lang; store.set("ml-lang", S.lang); render(); return; }
   if (t.dataset.go) { go(t.dataset.go); return; }
   if (t.dataset.f) { S.filter = t.dataset.f; render(); return; }
@@ -212,8 +229,10 @@ function tick() {
   const arc = document.getElementById("arc"); if (arc) arc.style.strokeDashoffset = 327 * Math.min(left / (24 * 36e5), 1);
 }
 function afterRender() { const n = document.getElementById("needle"); if (n) requestAnimationFrame(() => requestAnimationFrame(() => { n.style.transform = `rotate(${n.dataset.a}deg)`; })); tick(); }
-render(); load();
+render(); load(); checkVersion();
 setInterval(tick, 1000);
+setInterval(checkVersion, 10 * 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); checkVersion(); } });
 setInterval(() => { if (!document.hidden && !document.querySelector("details[open]") && !document.getElementById("q") && !document.querySelector(".flip.f")) render(); }, 60000);   // refresh countdowns
 setInterval(() => { if (!document.hidden) load(); }, 15 * 60000);  // pick up the hourly data
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

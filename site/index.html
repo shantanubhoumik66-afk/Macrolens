@@ -78,7 +78,7 @@ nav button{flex:1;border:0;background:none;display:flex;flex-direction:column;al
 .empty{text-align:center;color:var(--mut);padding:30px 10px}.loading{padding:60px 0;text-align:center;color:var(--a1);text-shadow:0 0 10px var(--a1)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.spark .ln{stroke-dashoffset:0}.ticker{animation:none}.marq{overflow-x:auto}}
 
-.srcl{font-size:11px;font-weight:600;opacity:.9}.pend{color:var(--warn);font-size:11.5px;font-weight:700}
+.srcl{font-size:11px;font-weight:600;opacity:.9}.upbtn{margin-left:8px;border:1px solid var(--a1)!important;color:var(--a1);background:rgba(0,240,255,.08)!important;font-weight:700}.upbtn i{display:inline-block;font-style:normal}.upbtn.spin i{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.newver{margin-top:8px;padding:8px 12px;border-radius:12px;background:linear-gradient(90deg,rgba(0,240,255,.15),rgba(255,43,214,.15));border:1px solid var(--a1);font-size:13px;display:flex;align-items:center;gap:10px}.newver button{margin-left:auto;border:0;border-radius:20px;padding:5px 12px;font-weight:800;background:var(--a1);color:#05060a;cursor:pointer}.newver[hidden]{display:none}.pend{color:var(--warn);font-size:11.5px;font-weight:700}
 .dash,.colA,.colB{min-width:0}
 /* ---------- desktop / laptop ---------- */
 @media (min-width:900px){
@@ -111,7 +111,8 @@ nav button{flex:1;border:0;background:none;display:flex;flex-direction:column;al
 <body>
 <header>
  <div class="top"><div class="logo"><img src="icon.svg" alt=""></div><h1 id="ttl">MacroLens</h1><div class="live"><span class="dot"></span><span id="clock" class="num"></span></div></div>
- <div class="lang" role="group" aria-label="Language"><button data-lang="bn">বাংলা</button><button data-lang="en">English</button><button data-lang="both">দুটোই</button><span id="upd"></span></div>
+ <div class="lang" role="group" aria-label="Language"><button data-lang="bn">বাংলা</button><button data-lang="en">English</button><button data-lang="both">দুটোই</button><span id="upd"></span><button id="upbtn" class="upbtn" title="Update app and data"><i>⟳</i> Update</button></div>
+ <div id="newver" class="newver" hidden>✨ New version available <button id="newverbtn">Update now</button></div>
 </header>
 <div class="marq"><div class="ticker" id="ticker" aria-label="Prices"></div></div>
 <main id="view"><div class="loading">Loading…</div></main>
