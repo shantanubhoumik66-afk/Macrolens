@@ -13,7 +13,7 @@ const safeUrl = u => /^https:\/\//.test(u || "") ? u : "#";
 const ext = (u, t) => `<a class="ext" href="${esc(safeUrl(u))}" target="_blank" rel="noopener">${t} ↗</a>`;
 const TZ = "Asia/Kolkata";
 const fmtT = (iso, o) => new Intl.DateTimeFormat(S.lang === "en" ? "en-IN" : "bn-IN", Object.assign({timeZone: TZ}, o)).format(new Date(iso));
-const hm = iso => new Intl.DateTimeFormat("en-GB", {timeZone: TZ, hour: "2-digit", minute: "2-digit"}).format(new Date(iso));
+const hm = iso => new Intl.DateTimeFormat("en-US", {timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true}).format(new Date(iso)).replace(" AM", " am").replace(" PM", " pm");
 const dayKey = iso => new Intl.DateTimeFormat("en-CA", {timeZone: TZ}).format(new Date(iso));
 const ago = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000);
   if (m < 60) return Ws(`${Math.max(m, 1)} min ago`, `${Math.max(m, 1)} মিনিট আগে`);
@@ -26,10 +26,10 @@ const until = iso => { let m = Math.round((new Date(iso) - Date.now()) / 60000);
 const DEC = {usdinr: 2, gold: 1, silver: 2, copper: 3, natgas: 3, brent: 2, wti: 2, aluminium: 0, vix: 2, dxy: 2, nifty: 0, banknifty: 0, us10y: 2};
 const num = (v, d = 2) => v == null || isNaN(v) ? "—" : Number(v).toLocaleString("en-IN", {minimumFractionDigits: d, maximumFractionDigits: d});
 const signed = (v, d) => (v > 0 ? "+" : "") + num(v, d);
-const CHANGE_UNITS = {eia_crude: 1, eia_gas: 1, us_nfp: 1, cot_copper: 1, cot_gold: 1, cot_silver: 1, cot_crude: 1, cot_natgas: 1};
+const CHANGE_UNITS = {api_crude: 1, eia_crude: 1, eia_gas: 1, us_nfp: 1, cot_copper: 1, cot_gold: 1, cot_silver: 1, cot_crude: 1, cot_natgas: 1};
 function dv(id, v, unit) {
   if (v == null) return "—";
-  const d = /cot_|eia_crude/.test(id) ? 1 : /us_nfp|eia_gas|us_claims/.test(id) ? 0 : 2;
+  const d = /cot_|eia_crude|_pmi|ism_|india_gdp/.test(id) ? 1 : /us_nfp|eia_gas|us_claims|rig_count/.test(id) ? 0 : 2;
   const s = CHANGE_UNITS[id] ? signed(v, d) : num(v, d);
   return unit === "%" ? s + "%" : unit ? `${s} ${esc(unit)}` : s;
 }
@@ -70,8 +70,16 @@ function scBox(e, compact) {
   return `<div class="scen"><div class="sh">🔮 ${Ws("Before release — be ready", "রিলিজের আগে — প্রস্তুত থাকুন")}</div><div class="sg">${["hi", "lo"].map(s => `<div class="sc"><div class="sl">${s === "hi" ? "⬆" : "⬇"} ${ws(k[s])}${s === "hi" ? pv : ""}</div><div class="si">${k[s].i.map(([n, u]) => `<span class="ib ${u ? "up" : "dn"}">${esc(n)} ${u ? "▲" : "▼"}</span>`).join("")}</div></div>`).join("")}</div>${k.note ? `<div class="sn">💡 ${ws(k.note)}</div>` : ""}${compact ? "" : `<div class="sn">${Ws("Usual market reaction, not a guarantee. Compare with the market forecast too — the bigger the surprise, the bigger the move.", "সাধারণ বাজার প্রতিক্রিয়া, নিশ্চয়তা নয়। বাজারের প্রত্যাশার সাথেও তুলনা করুন — চমক যত বড়, নড়াচড়া তত বড়।")} ${ext("https://tradingeconomics.com/calendar", Ws("Forecasts", "প্রত্যাশা"))}</div>`}</div>`;
 }
 function nums(e) {
-  const id = e.id === "cot" ? "cot_copper" : e.id;
-  return `${Ws("Prev", "আগের")} ${e.prev != null ? dv(id, e.prev, e.unit) : "—"}<br>${Ws("Actual", "প্রকৃত")} <b>${e.actual != null ? dv(id, e.actual, e.unit) : "—"}</b>`;
+  const id = e.id === "cot" ? "cot_copper" : e.id, past = new Date(e.ts) < Date.now();
+  const pv = e.prev != null ? dv(id, e.prev, e.unit) : e.prev_txt ? esc(e.prev_txt) : "—";
+  let act = "—";
+  if (e.actual != null) {
+    const ref = e.fc != null && !isNaN(parseFloat(e.fc)) ? parseFloat(e.fc) : e.prev;
+    const cls = ref == null ? "" : e.actual > ref ? "up" : e.actual < ref ? "dn" : "";
+    act = `<b class="${cls}">${dv(id, e.actual, e.unit)}</b>`;
+  } else if (e.act_txt) act = `<b>${esc(e.act_txt)}</b>`;
+  else if (past) act = `<span class="pend">${Ws("updating…", "আপডেট হচ্ছে…")}</span>`;
+  return `${Ws("Prev", "আগের")} ${pv}${e.fc ? `<br>${Ws("Fcst", "প্রত্যাশা")} <b>${esc(e.fc)}</b>` : ""}<br>${Ws("Actual", "প্রকৃত")} ${act}`;
 }
 function evRow(e) {
   const k = EVENTS[e.id], past = new Date(e.ts) < Date.now(), u = until(e.ts);
@@ -100,13 +108,13 @@ const upcoming = () => D.cal.filter(e => new Date(e.ts) > Date.now() - 30 * 6000
 const V = {
   today() {
     const up = upcoming(), big = up.filter(e => EVENTS[e.id].imp === 3), nx = big[0] || up[0];
-    const key = ["rbi_repo", "india_cpi", "us_nfp", "us_cpi", "eia_crude", "eia_gas", "cot_copper", "fed_funds"];
+    const key = ["rbi_repo", "india_cpi", "india_gdp", "india_pmi", "us_nfp", "us_cpi", "ism_mfg", "china_nbs_pmi", "eia_crude", "eia_gas", "api_crude", "fed_funds"];
     const cards = key.map(id => D.data.find(d => d.id === id)).filter(Boolean);
     let h = "";
     if (nx) { const k = EVENTS[nx.id], q = k.hi.i[0];
       h += `<h2>🎯 ${W("Next big release", "পরের বড় রিলিজ")}</h2><div class="card herocard flip" id="hero"><div class="in"><div class="face"><div class="hero">
         <div class="ring"><svg viewBox="0 0 120 120"><defs><linearGradient id="rg"><stop offset="0" stop-color="#00f0ff"/><stop offset="1" stop-color="#ff2bd6"/></linearGradient></defs><circle cx="60" cy="60" r="52" fill="none" stroke="rgba(0,240,255,.12)" stroke-width="9"/><circle id="arc" cx="60" cy="60" r="52" fill="none" stroke="url(#rg)" stroke-width="9" stroke-linecap="round" stroke-dasharray="327" stroke-dashoffset="327" style="transition:stroke-dashoffset 1s"/></svg><div class="t"><div><b id="cdn" data-ts="${nx.ts}">--:--</b><small>${Ws("until release", "রিলিজ বাকি")}</small></div></div></div>
-        <div><div class="ev-t">${fmtT(nx.ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(nx.ts)} IST ${k.ctry} · ${imp(k.imp)}</div><div class="ev-n">${w(k.n)}</div><div style="font-size:13px;margin:2px 0 6px">${nums(nx).replace("<br>", " · ")}</div>${chTag(k.ch)} ${ext(k.u, Ws("Official", "অফিসিয়াল"))}</div></div>
+        <div><div class="ev-t">${fmtT(nx.ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(nx.ts)} IST ${k.ctry} · ${imp(k.imp)}</div><div class="ev-n">${w(k.n)}</div><div style="font-size:13px;margin:2px 0 6px">${nums(nx).split("<br>").join(" · ")}</div>${chTag(k.ch)} ${ext(k.u, Ws("Official", "অফিসিয়াল"))}</div></div>
         <div class="why" style="margin-top:10px"><b>${Ws("Why it matters", "কেন গুরুত্বপূর্ণ")}:</b> ${w(k.why)}</div>${scBox(nx, true)}
         <div class="ev-t" style="text-align:center;margin-top:8px">🔄 ${Ws("Tap the card to practise", "অনুশীলনের জন্য কার্ডে ট্যাপ করুন")}</div></div>
         <div class="face back"><div><div class="ev-t">🧠 ${Ws("PRACTICE", "অনুশীলন")}</div><div class="ev-n" style="font-size:16px">${Ws(`If ${k.n.en} comes in “${k.hi.en.toLowerCase()}”, what usually happens to ${q[0]}?`, `${k.n.bn} যদি “${k.hi.bn}” হয়, ${q[0]}-এর সাধারণত কী হয়?`)}</div><div class="sg" style="margin-top:10px"><button class="qbtn up" data-ans="${q[1] ? 1 : 0}" data-pick="1">▲ ${Ws("Rises", "বাড়ে")}</button><button class="qbtn dn" data-ans="${q[1] ? 0 : 1}" data-pick="0">▼ ${Ws("Falls", "কমে")}</button></div><div id="qres" class="ev-t" style="margin-top:10px;min-height:2.6em"></div></div></div></div></div>`; }
@@ -115,13 +123,15 @@ const V = {
     const score = (pc("nifty") + pc("banknifty")) / 2 - pc("vix") / 5 - pc("usdinr") / 2 + pc("copper") / 4 - pc("gold") / 6;
     const ang = Math.max(-80, Math.min(80, score * 45)), mood = score > .3 ? W("Risk-on", "ঝুঁকি নেওয়ার মেজাজ") : score < -.3 ? W("Cautious — risk-off", "সতর্ক — ঝুঁকি এড়ানো") : W("Neutral", "নিরপেক্ষ");
     const arrow = id => { const v = pc(id); return v > 0 ? "▲" : v < 0 ? "▼" : "•"; };
+    h = `<div class="dash"><div class="colA">${h}`;
     if (D.prices.length) h += `<div class="row2"><div><h2>🧭 ${W("Market mood", "বাজারের মেজাজ")}</h2><div class="card gauge"><svg viewBox="0 0 200 118"><defs><linearGradient id="gg"><stop offset="0" stop-color="#ff4d6d"/><stop offset=".5" stop-color="#ffd23f"/><stop offset="1" stop-color="#2dffa2"/></linearGradient></defs><path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="url(#gg)" stroke-width="14" stroke-linecap="round"/><g class="needle" id="needle" data-a="${ang}" style="transform:rotate(-80deg)"><line x1="100" y1="100" x2="100" y2="32" stroke="#e8f6ff" stroke-width="3.5" stroke-linecap="round"/><circle cx="100" cy="100" r="7" fill="#e8f6ff"/></g><text x="20" y="116" font-size="10" fill="#8593ab">RISK-OFF</text><text x="180" y="116" font-size="10" fill="#8593ab" text-anchor="end">RISK-ON</text></svg><div style="font-weight:800">${mood}</div><div class="ev-t">Nifty ${arrow("nifty")} · VIX ${arrow("vix")} · ${Ws("Rupee", "রুপি")} ${pc("usdinr") > 0 ? "▼" : "▲"} · Gold ${arrow("gold")}</div></div></div>
       <div><h2>🔥 ${W("Heatmap", "হিটম্যাপ")}</h2><div class="card heat">${D.prices.map(p => { const c = p.pct || 0, a = Math.min(Math.abs(c) / 2, 1), col = c >= 0 ? "45,255,162" : "255,77,109";
         return `<a class="hc" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener" style="background:rgba(${col},${.08 + a * .32});border:1px solid rgba(${col},.4)"><b>${esc(p.name)}</b><span>${c > 0 ? "+" : ""}${c.toFixed(2)}%</span></a>`; }).join("")}</div></div></div>`;
     h += `<h2>⏰ ${W("Coming up", "আসছে")}<button class="more" data-go="cal">${Ws("Calendar →", "ক্যালেন্ডার →")}</button></h2><div class="card tl">${up.filter(e => EVENTS[e.id].imp >= 2).slice(nx ? 1 : 0, 9).map(e => { const k = EVENTS[e.id];
       return `<div class="tli${k.imp === 3 ? " big" : ""}" data-go="cal"><span class="tm">${fmtT(e.ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(e.ts)} IST ${k.ctry} · <span class="cd">${until(e.ts) || ""}</span></span><b>${w(k.n)}</b></div>`; }).join("") || `<div class="empty">—</div>`}</div>`;
+    h += `</div><div class="colB">`;
     h += `<h2>📈 ${W("Key numbers", "মূল সংখ্যা")}<button class="more" data-go="data">${Ws("All data →", "সব ডেটা →")}</button></h2><div class="grid">${cards.map(dataCard).join("")}</div>`;
-    h += `<h2>📰 ${W("News that moves your trades", "যে খবর ট্রেড নাড়ায়")}<button class="more" data-go="news">${Ws("All →", "সব →")}</button></h2><div class="ncar">${D.news.slice(0, 8).map(newsCard).join("")}</div>`;
+    h += `<h2>📰 ${W("News that moves your trades", "যে খবর ট্রেড নাড়ায়")}<button class="more" data-go="news">${Ws("All →", "সব →")}</button></h2><div class="ncar">${D.news.slice(0, 8).map(newsCard).join("")}</div></div></div>`;
     return h;
   },
   cal() {
@@ -146,7 +156,7 @@ const V = {
   news() {
     const q = S.q.trim().toLowerCase();
     const list = F(D.news, n => n.ch).filter(n => !q || n.t.toLowerCase().includes(q) || (n.s || "").toLowerCase().includes(q));
-    return `<h2>📰 ${W("News feed", "খবর")}</h2><input class="search" id="q" type="search" placeholder="${Ws("Search news… (e.g. copper, RBI, OPEC)", "খবর খুঁজুন… (যেমন copper, RBI, OPEC)")}" value="${esc(S.q)}">${chips()}${list.slice(0, 80).map(newsCard).join("") || `<div class="empty">${Ws("No news found.", "কোনো খবর পাওয়া যায়নি।")}</div>`}<div class="note">${W("Headlines from Google News and RBI, refreshed every hour. 'Why it matters' is added automatically from keywords — always read the full story.", "Google News ও RBI থেকে শিরোনাম, প্রতি ঘণ্টায় নতুন। 'কেন গুরুত্বপূর্ণ' কীওয়ার্ড থেকে নিজে যোগ হয় — পুরো খবর পড়ে নিন।")}</div>`;
+    return `<h2>📰 ${W("News feed", "খবর")}</h2><input class="search" id="q" type="search" placeholder="${Ws("Search news… (e.g. copper, RBI, OPEC)", "খবর খুঁজুন… (যেমন copper, RBI, OPEC)")}" value="${esc(S.q)}">${chips()}<div class="nlist">${list.slice(0, 80).map(newsCard).join("")}</div>${list.length ? "" : `<div class="empty">${Ws("No news found.", "কোনো খবর পাওয়া যায়নি।")}</div>`}<div class="note">${W("Headlines from Google News and RBI, refreshed every hour. 'Why it matters' is added automatically from keywords — always read the full story.", "Google News ও RBI থেকে শিরোনাম, প্রতি ঘণ্টায় নতুন। 'কেন গুরুত্বপূর্ণ' কীওয়ার্ড থেকে নিজে যোগ হয় — পুরো খবর পড়ে নিন।")}</div>`;
   },
   more() {
     const src = D.status.sources || {}, names = Object.keys(src).sort(), good = names.filter(n => src[n].ok).length;
@@ -156,7 +166,7 @@ const V = {
  <h2>📲 ${W("Install on your phone", "ফোনে ইনস্টল করুন")}</h2><div class="card" style="font-size:13.5px">${W("Android (Chrome): menu ⋮ → <b>Add to Home screen</b> / Install app.<br>iPhone (Safari): Share → <b>Add to Home Screen</b>.<br>Computer (Chrome/Edge): install icon in the address bar.", "Android (Chrome): মেনু ⋮ → <b>Add to Home screen</b> / Install app।<br>iPhone (Safari): Share → <b>Add to Home Screen</b>।<br>কম্পিউটার (Chrome/Edge): অ্যাড্রেস বারের ইনস্টল আইকন।")}</div>
  <h2>🔌 ${W("Data sources", "ডেটা সোর্স")} <span class="badge ${good === names.length ? "live" : "soon"}">${good}/${names.length} ${Ws("working", "চালু")}</span></h2>
  <div class="card">${names.map(n => `<div class="srcrow"><span>${esc(n)}</span><em class="${src[n].ok ? "ok" : "bad"}">${src[n].ok ? "✓" : "⚠"} ${esc(src[n].msg)}</em></div>`).join("") || `<div class="empty">—</div>`}</div>
- <div class="note">${W("Updated automatically every hour by GitHub (free). Prices are delayed, not live ticks. Not investment advice — for study.", "GitHub প্রতি ঘণ্টায় নিজে আপডেট করে (ফ্রি)। দাম বিলম্বিত, লাইভ টিক নয়। বিনিয়োগ পরামর্শ নয় — পড়াশোনার জন্য।")}<br>${Ws("Last update", "শেষ আপডেট")}: ${D.status.updated ? fmtT(D.status.updated, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) + " IST" : "—"}</div>`;
+ <div class="note">${W("Updated automatically every hour by GitHub (free). Prices are delayed, not live ticks. Not investment advice — for study.", "GitHub প্রতি ঘণ্টায় নিজে আপডেট করে (ফ্রি)। দাম বিলম্বিত, লাইভ টিক নয়। বিনিয়োগ পরামর্শ নয় — পড়াশোনার জন্য।")}<br>${Ws("Last update", "শেষ আপডেট")}: ${D.status.updated ? fmtT(D.status.updated, {day: "numeric", month: "short"}) + " · " + hm(D.status.updated) + " IST" : "—"}</div>`;
   }
 };
 
@@ -194,7 +204,7 @@ document.addEventListener("click", e => {
 });
 const h0 = location.hash.slice(1); if (V[h0]) S.tab = h0;
 function tick() {
-  const c = document.getElementById("clock"); if (c) c.textContent = new Intl.DateTimeFormat("en-GB", {timeZone: TZ, hour: "2-digit", minute: "2-digit"}).format(new Date()) + " IST";
+  const c = document.getElementById("clock"); if (c) c.textContent = hm(new Date().toISOString()) + " IST";
   const el = document.getElementById("cdn"); if (!el) return;
   const left = Math.max(new Date(el.dataset.ts) - Date.now(), 0), d = Math.floor(left / 864e5), hh = Math.floor(left % 864e5 / 36e5), mm = Math.floor(left % 36e5 / 6e4), ss = Math.floor(left % 6e4 / 1e3);
   el.textContent = !left ? Ws("NOW", "এখন") : d ? `${d}d ${hh}h` : `${hh}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;

@@ -217,7 +217,21 @@ def fetch_data():
         if isinstance(v, dict) and "value" in v:
             items.append({"id": "rbi_" + k, "value": v["value"], "prev": v.get("prev"), "date": MANUAL["rbi"]["asof"],
                           "unit": "%", "hist": v.get("hist", []), "url": "https://www.rbi.org.in/", "src": "RBI", "manual": True})
-    c = MANUAL["india"]["cpi"]
+    te = fetch_te(prev_pub)
+    for iid, it in te.items():
+        if iid == "india_cpi_te":
+            continue
+        p = prev_pub.get(iid)
+        if p and p.get("date") == it["date"] and p.get("value") == it["value"]:
+            it["changed"] = p.get("changed"); it["before"] = p.get("before", it.get("prev"))
+        else:
+            it["changed"] = NOW.isoformat() if p else None; it["before"] = p.get("value") if p else it.get("prev")
+        items.append(it)
+    c = dict(MANUAL["india"]["cpi"])
+    t = te.get("india_cpi_te")
+    if t and not t.get("stale") and t["date"] >= "2026-11":  # automatic once the next release is out
+        c.update({"value": t["value"], "prev": t["prev"], "date": t["date"], "hist": (c["hist"] + [t["value"]])[-14:] if t["date"] != c["date"] else c["hist"],
+                  "url": t["url"], "src": "MOSPI via Trading Economics"})
     items.append({"id": "india_cpi", "value": c["value"], "prev": c["prev"], "date": c["date"], "unit": "%", "hist": c["hist"],
                   "url": c["url"], "src": c["src"], "manual": True})
     save("data.json", {"updated": NOW.isoformat(), "items": items})
@@ -277,6 +291,92 @@ def fetch_cot(cid, code):
     pts = sorted((r["report_date_as_yyyy_mm_dd"][:10],
                   (float(r["noncomm_positions_long_all"]) - float(r["noncomm_positions_short_all"])) / 1000) for r in rows)
     return item("cot_" + cid, pts, "K contracts", "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm", "CFTC", 1)
+
+
+
+# --------------------------------------------------------------------------- Trading Economics pages (latest + previous release)
+TE = {  # data id: (page, unit, link label)
+    "ism_mfg": "united-states/business-confidence", "ism_svc": "united-states/non-manufacturing-pmi",
+    "india_pmi": "india/manufacturing-pmi", "india_svc_pmi": "india/services-pmi",
+    "china_nbs_pmi": "china/business-confidence", "china_sp_pmi": "china/manufacturing-pmi",
+    "api_crude": "united-states/api-crude-oil-stock-change", "rig_count": "united-states/crude-oil-rigs",
+    "india_gdp": "india/gdp-growth-annual", "india_cpi_te": "india/inflation-cpi",
+}
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+
+def te_page(path):
+    h = get("https://tradingeconomics.com/" + path, timeout=25, tries=1).decode("utf-8", "ignore")
+    m = re.search(r'<meta id="metaDesc" name="description" content="([^"]+)"', h)
+    if not m:
+        raise RuntimeError("no summary on page")
+    desc = m.group(1)
+    sent = desc.split(". ")[0]
+    val = re.search(r"\b(?:to|at|by|expanded|grew|contracted|shrank|advanced)\s+(-?\d[\d,]*\.?\d*)", sent)
+    if not val:
+        raise RuntimeError("value not found: " + sent[:120])
+    prev = re.search(r"\bfrom\s+(-?\d[\d,]*\.?\d*)", sent)
+    months = [mo for mo in re.findall(r"\b(" + "|".join(MONTHS) + r")\b", sent)]
+    yr = re.findall(r"\b(20\d\d)\b", sent)
+    q = re.search(r"\b(first|second|third|fourth) quarter of (20\d\d)", sent)
+    ref = None
+    if months and yr:
+        ref = f"{yr[-1]}-{MONTHS.index(months[0]) + 1:02d}"
+    elif q:
+        ref = f"{q.group(2)}-Q{['first', 'second', 'third', 'fourth'].index(q.group(1)) + 1}"
+    wk = re.search(r"week ending (" + "|".join(MONTHS) + r") (\d{1,2})(?:,? (20\d\d))?", sent)
+    if wk:
+        ref = f"{wk.group(3) or NOW.year}-{MONTHS.index(wk.group(1)) + 1:02d}-{int(wk.group(2)):02d}"
+    f = lambda x: float(x.replace(",", ""))
+    return {"value": f(val.group(1)), "prev": f(prev.group(1)) if prev else None, "ref": ref, "text": sent[:220],
+            "url": "https://tradingeconomics.com/" + path}
+
+
+def fetch_te(prev_pub):
+    out = {}
+    for iid, path in TE.items():
+        try:
+            r = te_page(path)
+            old = prev_pub.get(iid, {})
+            if r["prev"] is None and old.get("date") != r["ref"]:
+                r["prev"] = old.get("value")
+            elif r["prev"] is None:
+                r["prev"] = old.get("prev")
+            hist = list(old.get("hist", []))
+            if old.get("date") != r["ref"]:
+                if r["prev"] is not None and not hist:
+                    hist.append(r["prev"])
+                hist.append(r["value"])
+            hist = hist[-14:] or [r["value"]]
+            unit = {"api_crude": "M bbl", "india_gdp": "%", "india_cpi_te": "%"}.get(iid, "")
+            out[iid] = {"id": iid, "value": r["value"], "prev": r["prev"], "date": r["ref"] or "", "unit": unit, "hist": hist,
+                        "url": r["url"], "src": "Trading Economics", "note": r["text"]}
+            ok("data:" + iid, r["ref"] or "")
+        except Exception as e:
+            bad("data:" + iid, e)
+            if iid in prev_pub:
+                o = dict(prev_pub[iid]); o["stale"] = True; out[iid] = o
+        time.sleep(1.5)
+    return out
+
+
+# --------------------------------------------------------------------------- ForexFactory weekly calendar (forecasts)
+FF_MAP = [  # event id, country, title must contain
+    ("ism_mfg", "USD", "ISM Manufacturing PMI"), ("ism_svc", "USD", "ISM Services PMI"),
+    ("us_nfp", "USD", "Non-Farm Employment Change"), ("us_cpi", "USD", "CPI y/y"), ("eia_crude", "USD", "Crude Oil Inventories"),
+    ("eia_gas", "USD", "Natural Gas Storage"), ("us_claims", "USD", "Unemployment Claims"), ("fomc", "USD", "Federal Funds Rate"),
+    ("china_nbs_pmi", "CNY", "Manufacturing PMI"), ("china_sp_pmi", "CNY", "RatingDog Manufacturing PMI"),
+]
+
+
+def fetch_ff():
+    try:
+        rows = json.loads(get("https://nfs.faireconomy.media/ff_calendar_thisweek.json", tries=1))
+        ok("calendar:forecasts", f"{len(rows)} events")
+        return rows
+    except Exception as e:
+        bad("calendar:forecasts", e)
+        return []
 
 
 # --------------------------------------------------------------------------- calendar
@@ -362,20 +462,65 @@ def build_calendar(data):
     for s in MANUAL["fomc_decisions"]: E("fomc", at(date.fromisoformat(s), 14, 0, NY))
     for x in MANUAL.get("extra_events", []): E(x["id"], datetime.fromisoformat(x["ts"]).astimezone(UTC), x.get("approx", False))
 
-    # attach previous / actual from the data we have
+    # attach previous / actual / forecast
     link = {"us_nfp": "us_nfp", "us_cpi": "us_cpi", "eia_crude": "eia_crude", "eia_gas": "eia_gas", "us_claims": "us_claims",
-            "cot": "cot_copper", "rbi_policy": "rbi_repo", "fomc": "fed_funds", "india_cpi": "india_cpi"}
+            "cot": "cot_copper", "rbi_policy": "rbi_repo", "fomc": "fed_funds", "india_cpi": "india_cpi",
+            "ism_mfg": "ism_mfg", "ism_svc": "ism_svc", "india_pmi": "india_pmi", "india_svc_pmi": "india_svc_pmi",
+            "china_nbs_pmi": "china_nbs_pmi", "china_sp_pmi": "china_sp_pmi", "api_crude": "api_crude", "rig_count": "rig_count",
+            "india_gdp": "india_gdp"}
+    lag = {"us_nfp": 1, "us_cpi": 1, "india_cpi": 1, "ism_mfg": 1, "ism_svc": 1, "india_pmi": 1, "india_svc_pmi": 1, "china_sp_pmi": 1, "china_nbs_pmi": 0}
+    weekly = {"eia_crude", "eia_gas", "us_claims", "cot", "api_crude", "rig_count"}
+
+    def released_this_time(eid, ts, di):
+        """Does the data we hold belong to this release?"""
+        d = str(di.get("date") or "")
+        ev_ist = ts.astimezone(IST).date()
+        if eid in lag:
+            y, m = ev_ist.year, ev_ist.month - lag[eid]
+            if m < 1: y, m = y - 1, m + 12
+            return d[:7] == f"{y}-{m:02d}"
+        if eid in weekly:
+            try:
+                dd = date.fromisoformat(d[:10])
+            except ValueError:
+                return False
+            return timedelta(days=0) <= (ev_ist - dd) <= timedelta(days=12)
+        if eid in ("rbi_policy", "fomc"):
+            ch = di.get("changed") or di.get("date")
+            return bool(ch) and str(ch)[:10] >= (ev_ist - timedelta(days=1)).isoformat()
+        if eid == "india_gdp":
+            return True
+        ch = datetime.fromisoformat(di["changed"]) if di.get("changed") else None
+        return bool(ch and ch >= ts - timedelta(hours=2))
+
+    ff = fetch_ff()
     for e in ev:
+        ts = datetime.fromisoformat(e["ts"])
+        for eid, cty, title in FF_MAP:
+            if eid != e["id"]:
+                continue
+            for r in ff:
+                try:
+                    rt = datetime.fromisoformat(r["date"]).astimezone(UTC)
+                except Exception:
+                    continue
+                if r.get("country") == cty and title.lower() in r.get("title", "").lower() and abs((rt - ts).total_seconds()) < 36 * 3600:
+                    if eid == "china_nbs_pmi" and "ratingdog" in r["title"].lower():
+                        continue
+                    if r.get("forecast"): e["fc"] = r["forecast"]
+                    if r.get("previous") and "prev_txt" not in e: e["prev_txt"] = r["previous"]
+                    if r.get("actual"): e["act_txt"] = r["actual"]
+                    break
         di = data.get(link.get(e["id"], ""))
         if not di:
             continue
-        ts = datetime.fromisoformat(e["ts"])
-        ch = datetime.fromisoformat(di["changed"]) if di.get("changed") else None
-        if ts <= NOW and ch and ch >= ts - timedelta(hours=2):
-            e["actual"], e["prev"] = di["value"], di.get("before", di.get("prev"))
+        e["unit"] = di.get("unit", "")
+        if ts <= NOW and released_this_time(e["id"], ts, di):
+            e["actual"], e["prev"] = di["value"], di.get("prev")
+        elif ts <= NOW:
+            e["prev"] = di["value"]; e["pending"] = True   # released, our source not updated yet
         else:
             e["prev"] = di["value"]
-        e["unit"] = di.get("unit", "")
     ev.sort(key=lambda e: e["ts"])
     save("calendar.json", {"updated": NOW.isoformat(), "events": ev})
 
