@@ -21,6 +21,7 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 BOT = "MacroLens study app (github.com/shantanubhoumik66-afk/Macrolens) macrolens-bot@users.noreply.github.com"
 LIVE = os.environ.get("LIVE_URL", "").rstrip("/")  # e.g. https://user.github.io/Macrolens
 STATUS = {}
+FAST = os.environ.get("FAST") == "1"  # quick run around a release: only release data + prices
 MANUAL = json.load(open(os.path.join(ROOT, "scripts", "manual.json"), encoding="utf-8"))
 
 
@@ -179,7 +180,12 @@ def fetch_data():
     PREV_DATA.update(prev_pub)
     items = []
 
+    FAST_IDS = {"eia_crude", "eia_gas"}
+
     def add(iid, fn):
+        if FAST and iid not in FAST_IDS:
+            if iid in prev_pub: items.append(prev_pub[iid])
+            return
         try:
             it = fn()
             if it:
@@ -253,14 +259,26 @@ def eia_leaf(url):
 
 def fetch_eia_crude():
     """US commercial crude stocks (excl. SPR), weekly change in million barrels."""
+    pts = []
     try:
         pts = eia_leaf("https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=WCESTUS1&f=W")[-28:]
-    except Exception:
-        raw = get("https://ir.eia.gov/wpsr/table1.csv", ua=BOT).decode("utf-8", "ignore")
+    except Exception as e:
+        print(f"[info] EIA history page: {e}", file=sys.stderr)
+    try:  # official release table — updated the minute the report is out
+        raw = get("https://ir.eia.gov/wpsr/table1.csv?t=" + str(int(time.time())), ua=BOT, tries=1).decode("utf-8", "ignore")
         rows = list(csv.reader(io.StringIO(raw)))
         row = next(r for r in rows if r and r[0].strip().startswith("Commercial (Excluding SPR)"))
         d0 = datetime.strptime(rows[0][1].strip(), "%m/%d/%y").date()
-        pts = [((d0 - timedelta(days=7)).isoformat(), float(row[2]) * 1000), (d0.isoformat(), float(row[1]) * 1000)]
+        cur, prv = (d0.isoformat(), float(row[1]) * 1000), ((d0 - timedelta(days=7)).isoformat(), float(row[2]) * 1000)
+        have = {d for d, _ in pts}
+        for p in (prv, cur):
+            if p[0] not in have:
+                pts.append(p)
+        pts.sort()
+    except Exception as e:
+        print(f"[info] EIA table1: {e}", file=sys.stderr)
+    if len(pts) < 2:
+        raise RuntimeError("no EIA crude data")
     ch = [(d, round(v / 1000, 3)) for d, v in diff(pts)]
     it = item("eia_crude", ch, "M bbl", "https://www.eia.gov/petroleum/supply/weekly/", "EIA", 3)
     it["level"] = round(pts[-1][1] / 1000, 1)
@@ -373,6 +391,9 @@ def te_page(path):
 def fetch_te(prev_pub):
     out = {}
     for iid, path in TE.items():
+        if FAST and iid not in ("api_crude", "rig_count"):
+            if iid in prev_pub: out[iid] = prev_pub[iid]
+            continue
         try:
             r = te_page(path)
             old = prev_pub.get(iid, {})
@@ -631,6 +652,8 @@ def parse_rss(raw):
 
 def fetch_news():
     old = load_prev("news.json").get("items", [])
+    if FAST and old:
+        save("news.json", {"updated": NOW.isoformat(), "items": old}); return
     seen, items = set(), []
 
     def add(ch, title, link, src, ts, official=False):
@@ -684,6 +707,8 @@ if __name__ == "__main__":
     data = fetch_data()
     build_calendar(data)
     fetch_news()
-    save("status.json", {"updated": NOW.isoformat(), "sources": STATUS})
+    if FAST:
+        st = load_prev("status.json").get("sources", {}); st.update(STATUS); STATUS.clear(); STATUS.update(st)
+    save("status.json", {"updated": NOW.isoformat(), "sources": STATUS, "fast": FAST})
     good = sum(1 for s in STATUS.values() if s["ok"])
     print(f"done: {good}/{len(STATUS)} sources ok")

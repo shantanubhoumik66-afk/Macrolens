@@ -4,7 +4,11 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "7 * * * *"     # every hour at :07 (UTC)
+    - cron: "7 * * * *"            # full update every hour
+    - cron: "*/5 20-22 * * 2"      # API crude (Tue night US = Wed ~3 am IST)
+    - cron: "*/5 14-16 * * 3"      # EIA crude (Wed ~8-9 pm IST)
+    - cron: "*/5 14-16 * * 4"      # EIA natural gas (Thu ~8-9 pm IST)
+    - cron: "*/5 12-14 * * 4,5"    # US jobless claims / NFP (6-7 pm IST)
   workflow_dispatch:
 
 permissions:
@@ -28,6 +32,7 @@ jobs:
         env:
           LIVE_URL: https://shantanubhoumik66-afk.github.io/Macrolens
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+          FAST: ${{ github.event_name == 'schedule' && github.event.schedule != '7 * * * *' && '1' || '0' }}
         run: python scripts/fetch.py
       - name: App version (lets open apps offer "Update")
         run: |

@@ -147,10 +147,14 @@ function crudeRule(api, eia) {
   return r;
 }
 const fx = v => (v > 0 ? "+" : "") + Number(v).toLocaleString("en-IN", {maximumFractionDigits: 3});
+let SIGREC = store.get("ml-sig-records", []);
+const saveRec = () => store.set("ml-sig-records", SIGREC);
 function crudeWeeks() {
   const api = (D.data.find(d => d.id === "api_crude") || {}).rows || [], eia = (D.data.find(d => d.id === "eia_crude") || {}).rows || [];
   const e = {}; eia.forEach(x => e[x.d] = x);
-  return api.map(x => ({d: x.d, api: x, eia: e[x.d] || null, r: crudeRule(x, e[x.d] || null)})).reverse();
+  return api.map(x => { let ee = e[x.d] || null, man = false;
+    if (!ee) { const m = SIGREC.find(r => r.week === x.d && r.eiaA != null && r.eiaP != null); if (m) { ee = {d: x.d, a: m.eiaA, p: m.eiaP}; man = true; } }
+    return {d: x.d, api: x, eia: ee, man, r: crudeRule(x, ee)}; }).reverse();
 }
 function decisionBadge(r, big) {
   const map = {trade: r.side === "BUY" ? ["▲ BUY setup", "▲ BUY সেটআপ", "buy"] : ["▼ SELL setup", "▼ SELL সেটআপ", "sell"], none: ["✋ NO TRADE", "✋ ট্রেড নয়", "none"],
@@ -267,7 +271,7 @@ const V = {
     h += `<div class="card herocard"><div class="ev-t">${Ws("Week ending", "সপ্তাহ শেষ")} ${fmtT(cur.d + "T12:00:00Z", {day: "numeric", month: "short", year: "numeric"})}${eiaEv ? ` · EIA ${fmtT(eiaEv.ts, {weekday: "short", day: "numeric", month: "short"})} ${hm(eiaEv.ts)} IST` : ""}</div>
       <div style="margin:8px 0 10px">${decisionBadge(r, true)} ${eiaEv && !eiaOut && until(eiaEv.ts) ? `<span class="badge soon">EIA ${until(eiaEv.ts)}</span>` : ""}</div>
       <div class="sgrid"><div class="sbox"><b>API</b><div>${Ws("Actual", "প্রকৃত")} <b>${esc(cur.api.a_txt || fx(cur.api.a))}</b></div><div>${Ws("Previous", "আগের")} ${esc(cur.api.p_txt || fx(cur.api.p))}</div><div class="fval ${r.fA > 0 ? "dn" : "up"}">${Ws("Difference", "পার্থক্য")} = ${fx(r.fA)}</div></div>
-      <div class="sbox"><b>EIA</b>${eiaOut ? `<div>${Ws("Actual", "প্রকৃত")} <b>${fx(cur.eia.a)}M</b></div><div>${Ws("Previous", "আগের")} ${fx(cur.eia.p)}M</div><div class="fval ${r.fE > 0 ? "dn" : "up"}">${Ws("Difference", "পার্থক্য")} = ${fx(r.fE)}</div>` : `<div class="pend">${Ws("Not released yet", "এখনো প্রকাশ হয়নি")}</div>`}</div></div>
+      <div class="sbox"><b>EIA</b>${cur.man ? ` <span class="badge soon">✍ ${Ws("your entry", "আপনার এন্ট্রি")}</span>` : ""}${eiaOut ? `<div>${Ws("Actual", "প্রকৃত")} <b>${fx(cur.eia.a)}M</b></div><div>${Ws("Previous", "আগের")} ${fx(cur.eia.p)}M</div><div class="fval ${r.fE > 0 ? "dn" : "up"}">${Ws("Difference", "পার্থক্য")} = ${fx(r.fE)}</div>` : `<div class="pend">${Ws("Not released yet", "এখনো প্রকাশ হয়নি")}</div>`}</div></div>
       <div class="steps">${r.steps.map(([ok, t]) => `<div class="${ok ? "okk" : "nok"}">${ok ? "✓" : "✗"} ${t}</div>`).join("")}</div>`;
     if (r.state === "wait") {
       const eprev = (D.data.find(d => d.id === "eia_crude") || {}).value;
@@ -283,11 +287,21 @@ const V = {
       : Ws(`On the MCX crude chart, mark the <b>${candle}</b> candle. Take the SELL only if price trades <b>below its low</b>.`, `MCX crude চার্টে <b>${candle}</b> ক্যান্ডেল চিহ্নিত করুন। দাম <b>তার লো-এর নিচে</b> গেলে তবেই SELL।`)}
       <div style="margin-top:6px">${ext("https://www.tradingview.com/chart/?symbol=MCX%3ACRUDEOIL1%21&interval=10", Ws("Open MCX crude 10-min chart", "MCX crude ১০ মিনিট চার্ট খুলুন"))}</div></div>`;
     h += `<div class="imps">${ext("https://tradingeconomics.com/united-states/api-crude-oil-stock-change", "API source")} ${ext("https://www.eia.gov/petroleum/supply/weekly/", "EIA source")}</div></div>`;
-    // calculator
-    h += `<h2>🧮 ${W("Calculator — try any numbers", "ক্যালকুলেটর — যেকোনো সংখ্যা দিন")}</h2><div class="card"><div class="calc">
+    // manual entry + saved records
+    const eiaPrevAuto = eiaOut ? cur.eia.p : ((D.data.find(d => d.id === "eia_crude") || {}).value ?? "");
+    h += `<h2>✍ ${W("Manual entry — decide instantly", "ম্যানুয়াল এন্ট্রি — সঙ্গে সঙ্গে সিদ্ধান্ত")}</h2><div class="card"><p class="ev-t" style="margin:0 0 8px">${Ws("Type the numbers the moment they are released (e.g. from Trading Economics or EIA). API and EIA previous are filled in for you.", "রিলিজ হওয়ার সাথে সাথে সংখ্যা লিখুন (যেমন Trading Economics বা EIA থেকে)। API ও EIA-র আগের মান আগে থেকেই বসানো।")} ${ext("https://tradingeconomics.com/united-states/crude-oil-stocks-change", "EIA (TE)")} ${ext("https://ir.eia.gov/wpsr/table1.csv", "EIA table")}</p>
+      <div class="calc">
+      <label>${Ws("Week ending", "সপ্তাহ শেষ")}<input type="date" id="cW" value="${cur.d}"></label><label>${Ws("Candle result", "ক্যান্ডেল ফল")}<select id="cC"><option value="">—</option><option value="above">${Ws("Price above candle high", "দাম ক্যান্ডেল হাই-এর উপরে")}</option><option value="below">${Ws("Price below candle low", "দাম ক্যান্ডেল লো-এর নিচে")}</option><option value="inside">${Ws("Inside the candle", "ক্যান্ডেলের ভেতরে")}</option></select></label>
       <label>API ${Ws("actual", "প্রকৃত")}<input type="number" step="0.001" id="cA" value="${cur.api.a}"></label><label>API ${Ws("previous", "আগের")}<input type="number" step="0.001" id="cAp" value="${cur.api.p}"></label>
-      <label>EIA ${Ws("actual", "প্রকৃত")}<input type="number" step="0.001" id="cE" value="${eiaOut ? cur.eia.a : ""}" placeholder="?"></label><label>EIA ${Ws("previous", "আগের")}<input type="number" step="0.001" id="cEp" value="${eiaOut ? cur.eia.p : ((D.data.find(d => d.id === "eia_crude") || {}).value ?? "")}"></label></div>
-      <div id="calcOut" style="margin-top:10px"></div></div>`;
+      <label>EIA ${Ws("actual", "প্রকৃত")}<input type="number" step="0.001" id="cE" value="${eiaOut ? cur.eia.a : ""}" placeholder="?"></label><label>EIA ${Ws("previous", "আগের")}<input type="number" step="0.001" id="cEp" value="${eiaPrevAuto}"></label></div>
+      <label class="notel">${Ws("Note (optional)", "নোট (ঐচ্ছিক)")}<input type="text" id="cN" maxlength="120" placeholder="${Ws("e.g. entry 5,920, SL 5,890", "যেমন এন্ট্রি ৫,৯২০, SL ৫,৮৯০")}"></label>
+      <div id="calcOut" style="margin-top:10px"></div>
+      <button class="savebtn" id="saveRec">💾 ${Ws("Save record", "রেকর্ড সেভ করুন")}</button></div>`;
+    h += `<h2>🗂️ ${W("Your saved records", "আপনার সেভ করা রেকর্ড")}</h2><div class="card" style="overflow-x:auto">${SIGREC.length ? `<table class="hist"><thead><tr><th>${Ws("Week", "সপ্তাহ")}</th><th>API ${Ws("diff", "পার্থক্য")}</th><th>EIA ${Ws("diff", "পার্থক্য")}</th><th>${Ws("Decision", "সিদ্ধান্ত")}</th><th>${Ws("Candle", "ক্যান্ডেল")}</th><th>${Ws("Note", "নোট")}</th><th></th></tr></thead><tbody>${SIGREC.slice().reverse().map(x => { const r = crudeRule({a: x.apiA, p: x.apiP}, x.eiaA != null ? {a: x.eiaA, p: x.eiaP} : null);
+        const cand = {above: Ws("above high", "হাই-এর উপরে"), below: Ws("below low", "লো-এর নিচে"), inside: Ws("inside", "ভেতরে")}[x.candle] || "—";
+        const ok = r.state === "trade" && ((r.side === "BUY" && x.candle === "above") || (r.side === "SELL" && x.candle === "below"));
+        return `<tr><td>${esc(x.week ? fmtT(x.week + "T12:00:00Z", {day: "numeric", month: "short"}) : "—")}<br><small class="ev-t">${fmtT(x.saved, {day: "numeric", month: "short"})} ${hm(x.saved)}</small></td><td>${fx(r.fA)}</td><td>${r.fE != null ? fx(r.fE) : "—"}</td><td>${decisionBadge(r)}${ok ? ` <span class="badge live">✓ ${Ws("entry valid", "এন্ট্রি বৈধ")}</span>` : ""}</td><td>${cand}</td><td style="white-space:normal;min-width:110px">${esc(x.note || "")}</td><td><button class="bell" data-delrec="${esc(x.id)}" aria-label="Delete">🗑</button></td></tr>`; }).join("")}</tbody></table>
+      <div style="margin-top:10px"><button class="chip" id="csvRec">⬇ ${Ws("Download records (CSV)", "রেকর্ড ডাউনলোড (CSV)")}</button></div>` : `<div class="empty">${Ws("No records yet — fill the manual entry and tap Save.", "এখনো রেকর্ড নেই — ম্যানুয়াল এন্ট্রি পূরণ করে সেভ করুন।")}</div>`}<p class="ev-t" style="margin:8px 0 0">${Ws("Records are saved on this device. Download the CSV to keep a copy or move it to your other device.", "রেকর্ড এই ডিভাইসে সেভ থাকে। কপি রাখতে বা অন্য ডিভাইসে নিতে CSV ডাউনলোড করুন।")}</p></div>`;
     // history
     h += `<h2>📜 ${W("Past weeks with your rule", "আগের সপ্তাহগুলো — আপনার নিয়মে")}</h2><div class="card" style="overflow-x:auto"><table class="hist"><thead><tr><th>${Ws("Week", "সপ্তাহ")}</th><th>API ${Ws("diff", "পার্থক্য")}</th><th>EIA ${Ws("diff", "পার্থক্য")}</th><th>${Ws("Decision", "সিদ্ধান্ত")}</th><th>${Ws("Reason", "কারণ")}</th></tr></thead><tbody>${weeks.map(x => `<tr><td>${fmtT(x.d + "T12:00:00Z", {day: "numeric", month: "short"})}</td><td class="${x.r.fA > 0 ? "dn" : "up"}">${fx(x.r.fA)}</td><td class="${x.r.fE > 0 ? "dn" : x.r.fE < 0 ? "up" : ""}">${x.r.fE != null ? fx(x.r.fE) : "—"}</td><td>${decisionBadge(x.r)}</td><td>${x.r.reason || (x.r.state === "trade" ? (x.r.side === "BUY" ? Ws("Rule 2", "নিয়ম ২") : Ws("Rule 1", "নিয়ম ১")) : "")}</td></tr>`).join("")}</tbody></table></div>`;
     // the rules
@@ -364,7 +378,7 @@ function render() {
     if (A == null || Ap == null) { out.innerHTML = ""; return; }
     const r = crudeRule({a: A, p: Ap}, E != null && Ep != null ? {a: E, p: Ep} : null);
     out.innerHTML = `${decisionBadge(r, true)}<div class="steps">${r.steps.map(([ok, t]) => `<div class="${ok ? "okk" : "nok"}">${ok ? "✓" : "✗"} ${t}</div>`).join("")}</div>`; };
-  ["cA", "cAp", "cE", "cEp"].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener("input", calc); }); calc();
+  ["cA", "cAp", "cE", "cEp", "cC"].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener("input", calc); }); calc();
   const qi = document.getElementById("q");
   if (qi) qi.addEventListener("input", e => { S.q = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("q"); n.focus(); n.setSelectionRange(pos, pos); });
 }
@@ -401,6 +415,17 @@ document.addEventListener("click", e => {
   if (!t) return;
   if (t.dataset.pick != null) { e.stopPropagation(); const r = document.getElementById("qres"); r.innerHTML = t.dataset.ans === "1" ? `<span class="up">✓ ${Ws("Right!", "ঠিক!")}</span> ${Ws("Tap the card to flip back.", "ফিরতে কার্ডে ট্যাপ করুন।")}` : `<span class="dn">✗ ${Ws("Not quite — check the scenario box.", "হয়নি — সিনারিও বক্স দেখুন।")}</span>`; return; }
   if (t.id === "upbtn" || t.id === "newverbtn") { updateNow(t); return; }
+  if (t.id === "saveRec") { const g = id => { const el = document.getElementById(id); return el && el.value !== "" ? parseFloat(el.value) : null; };
+    const rec = {id: Date.now().toString(36), saved: new Date().toISOString(), week: (document.getElementById("cW") || {}).value || "", apiA: g("cA"), apiP: g("cAp"), eiaA: g("cE"), eiaP: g("cEp"),
+      candle: (document.getElementById("cC") || {}).value || "", note: ((document.getElementById("cN") || {}).value || "").trim()};
+    if (rec.apiA == null || rec.apiP == null) { toast(Ws("Enter API actual and previous first.", "আগে API প্রকৃত ও আগের মান দিন।"), 3000); return; }
+    const r = crudeRule({a: rec.apiA, p: rec.apiP}, rec.eiaA != null && rec.eiaP != null ? {a: rec.eiaA, p: rec.eiaP} : null);
+    rec.decision = r.state === "trade" ? r.side : r.state; SIGREC.push(rec); saveRec(); toast("💾 " + Ws("Record saved", "রেকর্ড সেভ হয়েছে"), 2500); render(); return; }
+  if (t.dataset.delrec) { if (confirm(Ws("Delete this record?", "এই রেকর্ড মুছবেন?"))) { SIGREC = SIGREC.filter(x => x.id !== t.dataset.delrec); saveRec(); render(); } return; }
+  if (t.id === "csvRec") { const rows = [["saved", "week_ending", "api_actual", "api_previous", "api_diff", "eia_actual", "eia_previous", "eia_diff", "decision", "candle", "note"]].concat(SIGREC.map(x => { const r = crudeRule({a: x.apiA, p: x.apiP}, x.eiaA != null ? {a: x.eiaA, p: x.eiaP} : null);
+      return [x.saved, x.week, x.apiA, x.apiP, r.fA, x.eiaA ?? "", x.eiaP ?? "", r.fE ?? "", r.state === "trade" ? r.side : r.state === "none" ? "NO TRADE" : "WAIT", x.candle, x.note]; }));
+    const csv = "\ufeff" + rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+    const u = URL.createObjectURL(new Blob([csv], {type: "text/csv"})), l = document.createElement("a"); l.href = u; l.download = "macrolens-signal-records.csv"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return; }
   if (t.id === "backbtn" || t.id === "navback") { if (DEPTH > 0) history.back(); else go("today"); return; }
   if (t.dataset.lang) { S.lang = t.dataset.lang; store.set("ml-lang", S.lang); render(); return; }
   if (t.dataset.go) { go(t.dataset.go); return; }
