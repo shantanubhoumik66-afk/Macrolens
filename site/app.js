@@ -411,7 +411,11 @@ document.addEventListener("click", e => {
 });
 const h0 = location.hash.slice(1); if (V[h0]) S.tab = h0;
 function tick() {
-  const c = document.getElementById("clock"); if (c) c.textContent = hm(new Date().toISOString()) + " IST";
+  const c = document.getElementById("clock");
+  if (c) { const p = new Intl.DateTimeFormat("en-US", {timeZone: TZ, hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true}).formatToParts(new Date()), g = t => (p.find(x => x.type === t) || {}).value || "";
+    c.innerHTML = `${g("hour").padStart(2, "0")}<span class="col">:</span>${g("minute")}<span class="col">:</span>${g("second")}`;
+    document.getElementById("campm").textContent = g("dayPeriod").toUpperCase();
+    const cd = document.getElementById("cdate"); if (cd) cd.textContent = new Intl.DateTimeFormat("en-GB", {timeZone: TZ, weekday: "short", day: "2-digit", month: "short"}).format(new Date()).toUpperCase() + " · IST"; }
   const el = document.getElementById("cdn"); if (!el) return;
   const left = Math.max(new Date(el.dataset.ts) - Date.now(), 0), d = Math.floor(left / 864e5), hh = Math.floor(left % 864e5 / 36e5), mm = Math.floor(left % 36e5 / 6e4), ss = Math.floor(left % 6e4 / 1e3);
   el.textContent = !left ? Ws("NOW", "এখন") : d ? `${d}d ${hh}h` : `${hh}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;

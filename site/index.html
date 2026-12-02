@@ -95,6 +95,14 @@ table.hist{width:100%;border-collapse:collapse;font-size:13.5px}table.hist th{co
 .chbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chbtns .chip{font-size:12.5px;padding:4px 10px}
 .navback{display:none}
 @media(min-width:900px){.backbtn{display:none!important}nav .navback{display:flex;margin-top:10px;border-top:1px solid var(--line);border-radius:0 0 12px 12px;padding-top:14px}nav .navback:disabled{opacity:.35;cursor:default}}
+.dclock{display:flex;align-items:center;gap:9px;padding:6px 12px 5px;border-radius:12px;background:linear-gradient(180deg,#04120f,#071a16);border:1px solid rgba(45,255,162,.35);box-shadow:inset 0 0 14px rgba(45,255,162,.12),0 0 16px rgba(45,255,162,.15)}
+.dcol{display:flex;flex-direction:column;align-items:flex-end;line-height:1}
+.dtime{font-family:ui-monospace,"SFMono-Regular","Cascadia Mono",Menlo,Consolas,monospace;font-weight:800;font-size:21px;letter-spacing:.06em;color:#4dffb0;text-shadow:0 0 6px rgba(45,255,162,.9),0 0 16px rgba(45,255,162,.45);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dtime .col{animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:.25}}
+.dtime em{font-style:normal;font-size:11px;margin-left:4px;letter-spacing:.08em;vertical-align:2px}
+.dclock small{font-size:10px;color:#7fbfa6;letter-spacing:.12em;margin-top:3px;font-family:ui-monospace,Menlo,Consolas,monospace}
+@media(min-width:900px){.dtime{font-size:28px}.dtime em{font-size:13px}.dclock small{font-size:11px}.dclock{padding:8px 16px 7px}}
+@media(max-width:370px){.dtime{font-size:17px}}
 .pend{color:var(--warn);font-size:11.5px;font-weight:700}
 .dash,.colA,.colB{min-width:0}
 /* ---------- desktop / laptop ---------- */
@@ -127,7 +135,7 @@ table.hist{width:100%;border-collapse:collapse;font-size:13.5px}table.hist th{co
 </head>
 <body>
 <header>
- <div class="top"><button id="backbtn" class="backbtn" hidden aria-label="Back">← <span>Back</span></button><div class="logo"><img src="icon.svg" alt=""></div><h1 id="ttl">MacroLens</h1><div class="live"><span class="dot"></span><span id="clock" class="num"></span></div></div>
+ <div class="top"><button id="backbtn" class="backbtn" hidden aria-label="Back">← <span>Back</span></button><div class="logo"><img src="icon.svg" alt=""></div><h1 id="ttl">MacroLens</h1><div class="dclock" aria-label="Indian time"><span class="dot"></span><div class="dcol"><div class="dtime"><span id="clock"></span><em id="campm"></em></div><small id="cdate"></small></div></div></div>
  <div class="lang" role="group" aria-label="Language"><button data-lang="bn">বাংলা</button><button data-lang="en">English</button><button data-lang="both">দুটোই</button><span id="upd"></span><button id="upbtn" class="upbtn" title="Update app and data"><i>⟳</i> Update</button></div>
  <div id="newver" class="newver" hidden>✨ New version available <button id="newverbtn">Update now</button></div>
 </header>
