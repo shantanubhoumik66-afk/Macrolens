@@ -120,7 +120,7 @@ const upcoming = () => D.cal.filter(e => new Date(e.ts) > Date.now() - 30 * 6000
 
 
 /* ---------------- Signals: your API vs EIA crude rule (from COMMODITY CRUDE OIL DATA CALCULATION.xlsx) ----------------
-   F = Actual − Previous (for API and for EIA)
+   Difference = Actual − Previous (for API and for EIA)
    1. F of both positive and |F EIA| > |F API|  → SELL setup (only if price trades below the 10-min candle after EIA)
    2. F of both negative and |F EIA| > |F API|  → BUY setup  (only if price trades above that candle)
    3. API and EIA point different ways, or |F EIA| ≤ |F API| → NO TRADE                                                  */
@@ -128,14 +128,14 @@ function crudeRule(api, eia) {
   const r = {steps: []};
   if (!api) { r.state = "nodata"; return r; }
   r.fA = +(api.a - api.p).toFixed(3);
-  r.steps.push([true, Ws(`API change F = ${fx(api.a)} − (${fx(api.p)}) = ${fx(r.fA)}`, `API পরিবর্তন F = ${fx(api.a)} − (${fx(api.p)}) = ${fx(r.fA)}`)]);
+  r.steps.push([true, Ws(`API difference = ${fx(api.a)} − (${fx(api.p)}) = ${fx(r.fA)}`, `API পার্থক্য = ${fx(api.a)} − (${fx(api.p)}) = ${fx(r.fA)}`)]);
   if (!eia) {
     r.state = "wait";
     if (r.fA !== 0) { r.side = r.fA < 0 ? "BUY" : "SELL"; }
     return r;
   }
   r.fE = +(eia.a - eia.p).toFixed(3);
-  r.steps.push([true, Ws(`EIA change F = ${fx(eia.a)} − (${fx(eia.p)}) = ${fx(r.fE)}`, `EIA পরিবর্তন F = ${fx(eia.a)} − (${fx(eia.p)}) = ${fx(r.fE)}`)]);
+  r.steps.push([true, Ws(`EIA difference = ${fx(eia.a)} − (${fx(eia.p)}) = ${fx(r.fE)}`, `EIA পার্থক্য = ${fx(eia.a)} − (${fx(eia.p)}) = ${fx(r.fE)}`)]);
   const same = r.fA !== 0 && r.fE !== 0 && Math.sign(r.fA) === Math.sign(r.fE);
   r.steps.push([same, same ? Ws("API and EIA point the same way", "API ও EIA একই দিকে") : Ws("API and EIA are different (one up, one down) → Rule 3", "API ও EIA ভিন্ন (একটা বাড়ে, একটা কমে) → নিয়ম ৩")]);
   if (!same) { r.state = "none"; r.reason = Ws("Different data", "ভিন্ন ডেটা"); return r; }
@@ -143,7 +143,7 @@ function crudeRule(api, eia) {
   r.steps.push([stronger, stronger ? Ws(`EIA is stronger: |${fx(r.fE)}| > |${fx(r.fA)}|`, `EIA বেশি শক্তিশালী: |${fx(r.fE)}| > |${fx(r.fA)}|`) : Ws(`EIA < API: |${fx(r.fE)}| ≤ |${fx(r.fA)}| → Rule 3`, `EIA < API: |${fx(r.fE)}| ≤ |${fx(r.fA)}| → নিয়ম ৩`)]);
   if (!stronger) { r.state = "none"; r.reason = "EIA < API"; return r; }
   r.state = "trade"; r.side = r.fE > 0 ? "SELL" : "BUY";
-  r.steps.push([true, r.side === "SELL" ? Ws("F is positive → Rule 1: SELL side", "F ধনাত্মক → নিয়ম ১: SELL") : Ws("F is negative → Rule 2: BUY side", "F ঋণাত্মক → নিয়ম ২: BUY")]);
+  r.steps.push([true, r.side === "SELL" ? Ws("Difference is positive → Rule 1: SELL side", "পার্থক্য ধনাত্মক → নিয়ম ১: SELL") : Ws("Difference is negative → Rule 2: BUY side", "পার্থক্য ঋণাত্মক → নিয়ম ২: BUY")]);
   return r;
 }
 const fx = v => (v > 0 ? "+" : "") + Number(v).toLocaleString("en-IN", {maximumFractionDigits: 3});
@@ -199,8 +199,8 @@ const V = {
     // this week
     h += `<div class="card herocard"><div class="ev-t">${Ws("Week ending", "সপ্তাহ শেষ")} ${fmtT(cur.d + "T12:00:00Z", {day: "numeric", month: "short", year: "numeric"})}${eiaEv ? ` · EIA ${fmtT(eiaEv.ts, {weekday: "short", day: "numeric", month: "short"})} ${hm(eiaEv.ts)} IST` : ""}</div>
       <div style="margin:8px 0 10px">${decisionBadge(r, true)} ${eiaEv && !eiaOut && until(eiaEv.ts) ? `<span class="badge soon">EIA ${until(eiaEv.ts)}</span>` : ""}</div>
-      <div class="sgrid"><div class="sbox"><b>API</b><div>${Ws("Actual", "প্রকৃত")} <b>${esc(cur.api.a_txt || fx(cur.api.a))}</b></div><div>${Ws("Previous", "আগের")} ${esc(cur.api.p_txt || fx(cur.api.p))}</div><div class="fval ${r.fA > 0 ? "dn" : "up"}">F = ${fx(r.fA)}</div></div>
-      <div class="sbox"><b>EIA</b>${eiaOut ? `<div>${Ws("Actual", "প্রকৃত")} <b>${fx(cur.eia.a)}M</b></div><div>${Ws("Previous", "আগের")} ${fx(cur.eia.p)}M</div><div class="fval ${r.fE > 0 ? "dn" : "up"}">F = ${fx(r.fE)}</div>` : `<div class="pend">${Ws("Not released yet", "এখনো প্রকাশ হয়নি")}</div>`}</div></div>
+      <div class="sgrid"><div class="sbox"><b>API</b><div>${Ws("Actual", "প্রকৃত")} <b>${esc(cur.api.a_txt || fx(cur.api.a))}</b></div><div>${Ws("Previous", "আগের")} ${esc(cur.api.p_txt || fx(cur.api.p))}</div><div class="fval ${r.fA > 0 ? "dn" : "up"}">${Ws("Difference", "পার্থক্য")} = ${fx(r.fA)}</div></div>
+      <div class="sbox"><b>EIA</b>${eiaOut ? `<div>${Ws("Actual", "প্রকৃত")} <b>${fx(cur.eia.a)}M</b></div><div>${Ws("Previous", "আগের")} ${fx(cur.eia.p)}M</div><div class="fval ${r.fE > 0 ? "dn" : "up"}">${Ws("Difference", "পার্থক্য")} = ${fx(r.fE)}</div>` : `<div class="pend">${Ws("Not released yet", "এখনো প্রকাশ হয়নি")}</div>`}</div></div>
       <div class="steps">${r.steps.map(([ok, t]) => `<div class="${ok ? "okk" : "nok"}">${ok ? "✓" : "✗"} ${t}</div>`).join("")}</div>`;
     if (r.state === "wait") {
       const eprev = (D.data.find(d => d.id === "eia_crude") || {}).value;
@@ -222,13 +222,13 @@ const V = {
       <label>EIA ${Ws("actual", "প্রকৃত")}<input type="number" step="0.001" id="cE" value="${eiaOut ? cur.eia.a : ""}" placeholder="?"></label><label>EIA ${Ws("previous", "আগের")}<input type="number" step="0.001" id="cEp" value="${eiaOut ? cur.eia.p : ((D.data.find(d => d.id === "eia_crude") || {}).value ?? "")}"></label></div>
       <div id="calcOut" style="margin-top:10px"></div></div>`;
     // history
-    h += `<h2>📜 ${W("Past weeks with your rule", "আগের সপ্তাহগুলো — আপনার নিয়মে")}</h2><div class="card" style="overflow-x:auto"><table class="hist"><thead><tr><th>${Ws("Week", "সপ্তাহ")}</th><th>API F</th><th>EIA F</th><th>${Ws("Decision", "সিদ্ধান্ত")}</th><th>${Ws("Reason", "কারণ")}</th></tr></thead><tbody>${weeks.map(x => `<tr><td>${fmtT(x.d + "T12:00:00Z", {day: "numeric", month: "short"})}</td><td class="${x.r.fA > 0 ? "dn" : "up"}">${fx(x.r.fA)}</td><td class="${x.r.fE > 0 ? "dn" : x.r.fE < 0 ? "up" : ""}">${x.r.fE != null ? fx(x.r.fE) : "—"}</td><td>${decisionBadge(x.r)}</td><td>${x.r.reason || (x.r.state === "trade" ? (x.r.side === "BUY" ? Ws("Rule 2", "নিয়ম ২") : Ws("Rule 1", "নিয়ম ১")) : "")}</td></tr>`).join("")}</tbody></table></div>`;
+    h += `<h2>📜 ${W("Past weeks with your rule", "আগের সপ্তাহগুলো — আপনার নিয়মে")}</h2><div class="card" style="overflow-x:auto"><table class="hist"><thead><tr><th>${Ws("Week", "সপ্তাহ")}</th><th>API ${Ws("diff", "পার্থক্য")}</th><th>EIA ${Ws("diff", "পার্থক্য")}</th><th>${Ws("Decision", "সিদ্ধান্ত")}</th><th>${Ws("Reason", "কারণ")}</th></tr></thead><tbody>${weeks.map(x => `<tr><td>${fmtT(x.d + "T12:00:00Z", {day: "numeric", month: "short"})}</td><td class="${x.r.fA > 0 ? "dn" : "up"}">${fx(x.r.fA)}</td><td class="${x.r.fE > 0 ? "dn" : x.r.fE < 0 ? "up" : ""}">${x.r.fE != null ? fx(x.r.fE) : "—"}</td><td>${decisionBadge(x.r)}</td><td>${x.r.reason || (x.r.state === "trade" ? (x.r.side === "BUY" ? Ws("Rule 2", "নিয়ম ২") : Ws("Rule 1", "নিয়ম ১")) : "")}</td></tr>`).join("")}</tbody></table></div>`;
     // the rules
-    h += `<h2>📘 ${W("Your rules", "আপনার নিয়ম")}</h2><div class="card rules"><p><b>F = Actual − Previous</b> ${Ws("(for API and for EIA separately)", "(API ও EIA আলাদা করে)")}</p><ol>
-      <li>${Ws(`F positive and EIA > API → <b class="dn">SELL</b> (only if price trades below the ${candle} candle)`, `F ধনাত্মক ও EIA > API → <b class="dn">SELL</b> (দাম ${candle} ক্যান্ডেলের নিচে থাকলে তবেই)`)}</li>
-      <li>${Ws(`F negative and EIA > API → <b class="up">BUY</b> (only if price trades above the ${candle} candle)`, `F ঋণাত্মক ও EIA > API → <b class="up">BUY</b> (দাম ${candle} ক্যান্ডেলের উপরে থাকলে তবেই)`)}</li>
+    h += `<h2>📘 ${W("Your rules", "আপনার নিয়ম")}</h2><div class="card rules"><p><b>${Ws("Difference (spread) = Actual − Previous", "পার্থক্য (স্প্রেড) = প্রকৃত − আগের")}</b> ${Ws("(for API and for EIA separately)", "(API ও EIA আলাদা করে)")}</p><ol>
+      <li>${Ws(`Difference positive and EIA > API → <b class="dn">SELL</b> (only if price trades below the ${candle} candle)`, `পার্থক্য ধনাত্মক ও EIA > API → <b class="dn">SELL</b> (দাম ${candle} ক্যান্ডেলের নিচে থাকলে তবেই)`)}</li>
+      <li>${Ws(`Difference negative and EIA > API → <b class="up">BUY</b> (only if price trades above the ${candle} candle)`, `পার্থক্য ঋণাত্মক ও EIA > API → <b class="up">BUY</b> (দাম ${candle} ক্যান্ডেলের উপরে থাকলে তবেই)`)}</li>
       <li>${Ws("API and EIA different, or EIA < API → <b>NO TRADE</b>", "API ও EIA ভিন্ন, অথবা EIA < API → <b>ট্রেড নয়</b>")}</li></ol>
-      <p class="ev-t">${Ws("“EIA > API” means EIA's change is bigger in size (ignoring the minus sign). Positive F = more oil in storage than last week → bearish; negative F = less oil → bullish. The app cannot see the 10-minute candle — confirm it on your chart. For study, not investment advice.", "“EIA > API” মানে EIA-র পরিবর্তনের মাপ বড় (মাইনাস চিহ্ন বাদে)। ধনাত্মক F = গত সপ্তাহের চেয়ে বেশি তেল মজুদ → Bearish; ঋণাত্মক F = কম তেল → Bullish। অ্যাপ ১০ মিনিটের ক্যান্ডেল দেখতে পায় না — চার্টে নিশ্চিত করুন। পড়াশোনার জন্য, বিনিয়োগ পরামর্শ নয়।")}</p></div>`;
+      <p class="ev-t">${Ws("“EIA > API” means EIA's change is bigger in size (ignoring the minus sign). Positive difference = more oil in storage than last week → bearish; negative difference = less oil → bullish. The app cannot see the 10-minute candle — confirm it on your chart. For study, not investment advice.", "“EIA > API” মানে EIA-র পরিবর্তনের মাপ বড় (মাইনাস চিহ্ন বাদে)। ধনাত্মক পার্থক্য = গত সপ্তাহের চেয়ে বেশি তেল মজুদ → Bearish; ঋণাত্মক পার্থক্য = কম তেল → Bullish। অ্যাপ ১০ মিনিটের ক্যান্ডেল দেখতে পায় না — চার্টে নিশ্চিত করুন। পড়াশোনার জন্য, বিনিয়োগ পরামর্শ নয়।")}</p></div>`;
     return h;
   },
   cal() {
