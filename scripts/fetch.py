@@ -254,7 +254,7 @@ def eia_leaf(url):
 def fetch_eia_crude():
     """US commercial crude stocks (excl. SPR), weekly change in million barrels."""
     try:
-        pts = eia_leaf("https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=WCESTUS1&f=W")[-16:]
+        pts = eia_leaf("https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=WCESTUS1&f=W")[-28:]
     except Exception:
         raw = get("https://ir.eia.gov/wpsr/table1.csv", ua=BOT).decode("utf-8", "ignore")
         rows = list(csv.reader(io.StringIO(raw)))
@@ -264,6 +264,7 @@ def fetch_eia_crude():
     ch = [(d, round(v / 1000, 3)) for d, v in diff(pts)]
     it = item("eia_crude", ch, "M bbl", "https://www.eia.gov/petroleum/supply/weekly/", "EIA", 3)
     it["level"] = round(pts[-1][1] / 1000, 1)
+    it["rows"] = [{"d": ch[i][0], "a": ch[i][1], "p": ch[i - 1][1]} for i in range(1, len(ch))][-26:]
     return it
 
 
@@ -340,6 +341,18 @@ def te_page(path):
         m2 = re.search(r'id="' + name + r'"[^>]*>(.*?)</td>', row, re.S)
         return re.sub(r"<[^>]+>|&nbsp;", " ", m2.group(1)).strip() if m2 else ""
     rel = [r for r in rows if cell(r, "actual")]
+    hist_rows = []
+    for r in rel[-12:]:
+        ref_txt = cell(r, "reference")
+        mm = re.search(r"([A-Z][a-z]{2})/(\d{1,2})", ref_txt)
+        n_a = re.sub(r"[^\d\.\-]", "", cell(r, "actual")); n_p = re.sub(r"[^\d\.\-]", "", cell(r, "previous"))
+        if mm and n_a and n_p:
+            mi = [x[:3] for x in MONTHS].index(mm.group(1)) + 1
+            y = NOW.year if mi <= NOW.month + 1 else NOW.year - 1
+            hist_rows.append({"d": f"{y}-{mi:02d}-{int(mm.group(2)):02d}", "a": float(n_a), "p": float(n_p),
+                              "a_txt": cell(r, "actual"), "p_txt": cell(r, "previous")})
+    if hist_rows:
+        out["rows"] = hist_rows
     if rel:
         last = rel[-1]
         a_txt, p_txt = cell(last, "actual"), cell(last, "previous")
@@ -378,7 +391,10 @@ def fetch_te(prev_pub):
             unit = {"api_crude": "M bbl", "india_gdp": "%", "india_cpi_te": "%"}.get(iid, "")
             out[iid] = {"id": iid, "value": r["value"], "prev": r["prev"], "date": r["ref"] or "", "unit": unit, "hist": hist,
                         "url": r["url"], "src": "Trading Economics", "note": r["text"],
-                        **{k: r[k] for k in ("value_txt", "prev_txt", "fc_next") if r.get(k)}}
+                        **{k: r[k] for k in ("value_txt", "prev_txt", "fc_next", "rows") if r.get(k)}}
+            if old.get("rows") and r.get("rows"):  # keep a longer history than the page shows
+                keep = {x["d"]: x for x in old["rows"]}; keep.update({x["d"]: x for x in r["rows"]})
+                out[iid]["rows"] = [keep[k] for k in sorted(keep)][-26:]
             ok("data:" + iid, r["ref"] or "")
         except Exception as e:
             bad("data:" + iid, e)
