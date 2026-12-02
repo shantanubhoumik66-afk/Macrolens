@@ -357,7 +357,7 @@ function render() {
   { const tk = D.prices.map(tkHTML).join(""); document.getElementById("ticker").innerHTML = tk + tk; }
   const open = [...document.querySelectorAll("details[open]")].map(d => [...d.parentNode.children].indexOf(d));
   document.getElementById("view").innerHTML = V[S.tab]();
-  document.getElementById("nav").innerHTML = NAV.map(([k, l, ic]) => `<button data-go="${k}"${S.tab === k ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg>${ws(l)}</button>`).join("");
+  document.getElementById("nav").innerHTML = NAV.map(([k, l, ic]) => `<button data-go="${k}"${S.tab === k ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg>${ws(l)}</button>`).join("") + `<button id="navback" class="navback"${DEPTH === 0 && S.tab === "today" ? " disabled" : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>${Ws("Back", "পেছনে")}</button>`;
   afterRender();
   const calc = () => { const g = id => { const el = document.getElementById(id); return el && el.value !== "" ? parseFloat(el.value) : null; };
     const A = g("cA"), Ap = g("cAp"), E = g("cE"), Ep = g("cEp"), out = document.getElementById("calcOut"); if (!out) return;
@@ -401,7 +401,7 @@ document.addEventListener("click", e => {
   if (!t) return;
   if (t.dataset.pick != null) { e.stopPropagation(); const r = document.getElementById("qres"); r.innerHTML = t.dataset.ans === "1" ? `<span class="up">✓ ${Ws("Right!", "ঠিক!")}</span> ${Ws("Tap the card to flip back.", "ফিরতে কার্ডে ট্যাপ করুন।")}` : `<span class="dn">✗ ${Ws("Not quite — check the scenario box.", "হয়নি — সিনারিও বক্স দেখুন।")}</span>`; return; }
   if (t.id === "upbtn" || t.id === "newverbtn") { updateNow(t); return; }
-  if (t.id === "backbtn") { if (DEPTH > 0) history.back(); else go("today"); return; }
+  if (t.id === "backbtn" || t.id === "navback") { if (DEPTH > 0) history.back(); else go("today"); return; }
   if (t.dataset.lang) { S.lang = t.dataset.lang; store.set("ml-lang", S.lang); render(); return; }
   if (t.dataset.go) { go(t.dataset.go); return; }
   if (t.dataset.f) { go(S.tab, t.dataset.f); return; }
