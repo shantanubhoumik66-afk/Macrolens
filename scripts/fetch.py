@@ -71,7 +71,6 @@ PRICES = [  # id, name, CNBC symbol, unit, link   (Nifty / Bank Nifty come from 
     ("gold", "Gold", "@GC.1", "$/oz", "https://www.cnbc.com/quotes/@GC.1"),
     ("silver", "Silver", "@SI.1", "$/oz", "https://www.cnbc.com/quotes/@SI.1"),
     ("copper", "Copper", "@HG.1", "$/lb", "https://www.cnbc.com/quotes/@HG.1"),
-    ("aluminium", "Aluminium", "@ALI.1", "$/t", "https://www.cnbc.com/quotes/@ALI.1"),
     ("usdinr", "USD/INR", "INR=", "₹", "https://www.cnbc.com/quotes/INR="),
     ("dxy", "Dollar index", ".DXY", "", "https://www.cnbc.com/quotes/.DXY"),
     ("us10y", "US 10Y yield", "US10Y", "%", "https://www.cnbc.com/quotes/US10Y"),
@@ -208,7 +207,6 @@ def fetch_data():
     add("fed_funds", lambda: item("fed_funds", thin(fred("DFEDTARU", 400), 30), "%", "https://www.federalreserve.gov/monetarypolicy/openmarket.htm", "Federal Reserve via FRED", 2))
     add("us_10y2y", lambda: item("us_10y2y", thin(fred("T10Y2Y", 60), 4), "%", F + "T10Y2Y", "FRED", 2))
     add("us_claims", lambda: item("us_claims", [(d, v / 1000) for d, v in fred("ICSA", 14)], "K", "https://www.dol.gov/ui/data.pdf", "DOL via FRED", 0))
-    add("india_cpi", lambda: item("india_cpi", yoy(fred("INDCPIALLMINMEI", 30)), "%", "https://www.mospi.gov.in/", "MOSPI/OECD via FRED (lags)", 2))
     add("india_10y", lambda: item("india_10y", fred("INDIRLTLT01STM", 14), "%", "https://www.rbi.org.in/", "OECD via FRED (monthly)", 2))
     add("eia_crude", fetch_eia_crude)
     add("eia_gas", fetch_eia_gas)
@@ -219,49 +217,52 @@ def fetch_data():
         if isinstance(v, dict) and "value" in v:
             items.append({"id": "rbi_" + k, "value": v["value"], "prev": v.get("prev"), "date": MANUAL["rbi"]["asof"],
                           "unit": "%", "hist": v.get("hist", []), "url": "https://www.rbi.org.in/", "src": "RBI", "manual": True})
+    c = MANUAL["india"]["cpi"]
+    items.append({"id": "india_cpi", "value": c["value"], "prev": c["prev"], "date": c["date"], "unit": "%", "hist": c["hist"],
+                  "url": c["url"], "src": c["src"], "manual": True})
     save("data.json", {"updated": NOW.isoformat(), "items": items})
     return {i["id"]: i for i in items}
 
 
+def eia_leaf(url):
+    """Weekly history table from an EIA 'LeafHandler' page -> [(date, value), ...]"""
+    h = get(url, ua=BOT).decode("utf-8", "ignore")
+    pts = []
+    for yr_mon, body in re.findall(r"class='B6'>(?:&nbsp;)*\s*(\d{4})-\w{3}</td>(.*?)</tr>", h, re.S):
+        for md, val in re.findall(r"class='B5'>(\d\d/\d\d)&nbsp;</td>\s*<td class='B3'>([\d,\.]+)", body):
+            pts.append((f"{yr_mon}-{md[:2]}-{md[3:]}", float(val.replace(",", ""))))
+    pts.sort()
+    if len(pts) < 5:
+        raise RuntimeError("EIA history table not recognised")
+    return pts
+
+
 def fetch_eia_crude():
-    """US commercial crude stocks (excl. SPR) from the EIA Weekly Petroleum Status Report table 1."""
-    raw = get("https://ir.eia.gov/wpsr/table1.csv", ua=BOT).decode("utf-8", "ignore")
-    rows = list(csv.reader(io.StringIO(raw)))
-    head = rows[0]
-    row = next(r for r in rows if r and r[0].strip().startswith("Commercial (Excluding SPR)"))
-    cur, prev_lvl = float(row[1]), float(row[2])
-    wk = datetime.strptime(head[1].strip(), "%m/%d/%y").date().isoformat()
-    change = round(cur - prev_lvl, 2)  # million barrels
-    old = PREV_DATA.get("eia_crude", {})
-    hist = list(old.get("hist", []))
-    if old.get("date") != wk:
-        hist.append(change)
-    hist = hist[-14:] or [change]
-    return {"id": "eia_crude", "value": change, "prev": old.get("value") if old.get("date") != wk else old.get("prev"),
-            "date": wk, "unit": "M bbl", "hist": hist, "level": round(cur, 1),
-            "url": "https://www.eia.gov/petroleum/supply/weekly/", "src": "EIA"}
+    """US commercial crude stocks (excl. SPR), weekly change in million barrels."""
+    try:
+        pts = eia_leaf("https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=WCESTUS1&f=W")[-16:]
+    except Exception:
+        raw = get("https://ir.eia.gov/wpsr/table1.csv", ua=BOT).decode("utf-8", "ignore")
+        rows = list(csv.reader(io.StringIO(raw)))
+        row = next(r for r in rows if r and r[0].strip().startswith("Commercial (Excluding SPR)"))
+        d0 = datetime.strptime(rows[0][1].strip(), "%m/%d/%y").date()
+        pts = [((d0 - timedelta(days=7)).isoformat(), float(row[2]) * 1000), (d0.isoformat(), float(row[1]) * 1000)]
+    ch = [(d, round(v / 1000, 2)) for d, v in diff(pts)]
+    it = item("eia_crude", ch, "M bbl", "https://www.eia.gov/petroleum/supply/weekly/", "EIA", 2)
+    it["level"] = round(pts[-1][1] / 1000, 1)
+    return it
 
 
 def fetch_eia_gas():
-    key = os.environ.get("EIA_API_KEY")
-    if key:
-        u = ("https://api.eia.gov/v2/natural-gas/stor/wkly/data/?api_key=" + key +
-             "&frequency=weekly&data[0]=value&facets[series][]=NW2_EPG0_SWO_R48_BCF&sort[0][column]=period&sort[0][direction]=desc&length=16")
-        rows = json.loads(get(u))["response"]["data"]
-        pts = sorted((r["period"], float(r["value"])) for r in rows)
-    else:
+    """US lower-48 gas storage, weekly net change in Bcf."""
+    try:
+        pts = eia_leaf("https://www.eia.gov/dnav/ng/hist/LeafHandler.ashx?n=NG&s=NW2_EPG0_SWO_R48_BCF&f=W")[-16:]
+    except Exception:
         j = json.loads(get("https://ir.eia.gov/ngs/wngsr.json", ua=BOT).decode("utf-8-sig"))
-        pts = []
-        # tolerate several layouts of the public JSON
-        series = j.get("series") or j.get("data") or j
-        txt = json.dumps(series)
-        for d, v in re.findall(r'"(20\d\d-\d\d-\d\d)"\s*,\s*"?(-?\d+(?:\.\d+)?)', txt):
-            pts.append((d, float(v)))
-        pts = sorted(set(pts))
-        if len(pts) < 3:
-            raise RuntimeError("gas storage JSON layout not recognised (add EIA_API_KEY secret)")
-    ch = diff(pts)
-    it = item("eia_gas", ch, "Bcf", "https://ir.eia.gov/ngs/ngs.html", "EIA", 0)
+        tot = next(x for x in j["series"] if "lower 48" in x.get("name", ""))
+        cur, prev = tot["data"][0], tot["data"][1]
+        pts = [(prev[0], float(prev[1])), (cur[0], float(cur[1]))]
+    it = item("eia_gas", diff(pts), "Bcf", "https://ir.eia.gov/ngs/ngs.html", "EIA", 0)
     it["level"] = pts[-1][1]
     return it
 
@@ -346,7 +347,9 @@ def build_calendar(data):
         E("ism_mfg", at(nth_biz(y, m, 1), 10, 0, NY)); E("ism_svc", at(nth_biz(y, m, 3), 10, 0, NY))
         E("india_pmi", at(nth_biz(y, m, 1), 10, 30, IST)); E("india_svc_pmi", at(nth_biz(y, m, 3), 10, 30, IST))
         E("china_nbs_pmi", at(last_day(y, m), 9, 30, CN)); E("china_sp_pmi", at(nth_biz(y, m, 1), 9, 45, CN))
-        E("india_cpi", at(date(y, m, 12), 16, 0, IST))
+        d14 = date(y, m, 14)
+        while d14.weekday() >= 5: d14 += timedelta(days=1)
+        E("india_cpi", at(d14, 16, 0, IST))
         if m in (2, 5, 8, 11): E("india_gdp", at(last_biz(y, m), 16, 0, IST))
         if not bls["nfp"] and not MANUAL.get("us_nfp_dates"):
             fri = next(x for x in biz_days(y, m) if x.weekday() == 4)
@@ -416,8 +419,11 @@ def fetch_news():
         time.sleep(0.6)
     try:  # RBI's own press releases
         root = ET.fromstring(get("https://www.rbi.org.in/pressreleases_rss.xml"))
-        for it in list(root.iter("item"))[:15]:
+        skip = re.compile(r"auction|t-bill|treasury bill|cut-off|vrr|vrrr|section 35a|section 56|penalty|imposes|cancels|licence|license|directions under|state government securities|money market operations", re.I)
+        for it in list(root.iter("item"))[:40]:
             title = (it.findtext("title") or "").strip()
+            if skip.search(title):
+                continue
             try:
                 ts = parsedate_to_datetime(it.findtext("pubDate")).astimezone(UTC).isoformat()
             except Exception:
