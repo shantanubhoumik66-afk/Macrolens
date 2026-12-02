@@ -113,5 +113,29 @@
   },
   "seed_prev": {
     "india_gdp": 7.8
-  }
+  },
+  "api_rows_seed": [
+    {
+      "d": "2026-10-30",
+      "a": -5.267,
+      "p": -2.031,
+      "a_txt": "-5.267M",
+      "p_txt": "-2.031M"
+    },
+    {
+      "d": "2026-11-06",
+      "a": 9.0,
+      "p": -5.267,
+      "a_txt": "9M",
+      "p_txt": "-5.267M"
+    },
+    {
+      "d": "2026-11-13",
+      "a": 5.3,
+      "p": 9.0,
+      "a_txt": "5.3M",
+      "p_txt": "9M"
+    }
+  ],
+  "_note_api_rows_seed": "From the user's workbook (COMMODITY CRUDE OIL DATA CALCULATION.xlsx); newer weeks come from the source automatically."
 }

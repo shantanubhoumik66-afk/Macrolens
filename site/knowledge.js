@@ -85,7 +85,7 @@ const EVENTS = {
     lo: {en: "Stock draw (stocks fall)", bn: "মজুদ কমল", i: [["Crude", 1], ["ONGC", 1], ["Oil India", 1], ["IndiGo", 0], ["IOC/BPCL/HPCL", 0]]}},
   eia_crude: {ch: "crude", imp: 3, ctry: "🇺🇸", u: "https://www.eia.gov/petroleum/supply/weekly/",
     n: {en: "EIA crude oil stocks", bn: "EIA Crude মজুদ"},
-    why: {en: "Official weekly US oil stocks. Your 8–9 pm setup: trade the breakout of the 20:30–20:40 candle range.", bn: "US তেলের সরকারি সাপ্তাহিক মজুদ। আপনার রাত ৮–৯টার সেটআপ: ২০:৩০–২০:৪০ ক্যান্ডেলের রেঞ্জ ব্রেকআউট।"},
+    why: {en: "Official weekly US oil stocks. Check the ⚡ Signals tab: your API × EIA rule decides BUY / SELL / no trade, then wait for the 10-minute candle after the release.", bn: "US তেলের সরকারি সাপ্তাহিক মজুদ। ⚡ সংকেত ট্যাব দেখুন: আপনার API × EIA নিয়ম BUY / SELL / ট্রেড নয় ঠিক করে, তারপর রিলিজের পরের ১০ মিনিটের ক্যান্ডেলের অপেক্ষা করুন।"},
     hi: {en: "Stock build (higher than previous)", bn: "মজুদ বাড়ল (আগের চেয়ে বেশি)", i: [["Crude", 0], ["ONGC", 0], ["IndiGo", 1], ["Paints", 1], ["IOC/BPCL/HPCL", 1]]},
     lo: {en: "Bigger draw (lower than previous)", bn: "বেশি মজুদ কমল (আগের চেয়ে কম)", i: [["Crude", 1], ["ONGC", 1], ["Oil India", 1], ["IndiGo", 0], ["Paints", 0]]}},
   eia_gas: {ch: "crude", imp: 3, ctry: "🇺🇸", u: "https://ir.eia.gov/ngs/ngs.html",

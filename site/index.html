@@ -85,6 +85,28 @@ nav button{flex:1;border:0;background:none;display:flex;flex-direction:column;al
 table.hist{width:100%;border-collapse:collapse;font-size:13.5px}table.hist th{color:var(--mut);font-weight:600;text-align:left;padding:6px;border-bottom:1px solid var(--line)}table.hist td{padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
 .rules ol{padding-left:20px;margin:6px 0}.rules li{margin:6px 0}
 @media(min-width:900px){.sgrid{grid-template-columns:1fr 1fr}.calc{grid-template-columns:repeat(4,1fr)}}
+.bell{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:4px 8px;font-size:15px;cursor:pointer;align-self:center;margin-left:4px;line-height:1.2;white-space:nowrap;color:var(--mut)}.bell.on{border-color:var(--warn);background:rgba(255,210,63,.1);color:var(--warn);box-shadow:0 0 12px rgba(255,210,63,.25)}
+.sheet{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;backdrop-filter:blur(3px)}.sheetbox{width:min(100%,460px);background:#0c1019;border:1px solid var(--a1);border-radius:22px 22px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,240,255,.15)}
+@media(min-width:900px){.sheet{align-items:center}.sheetbox{border-radius:22px}}
+.opts{display:grid;gap:8px;margin:12px 0 8px}.opt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:11px 14px;cursor:pointer;font-size:15px}.opt small{color:var(--mut);font-size:12px}.opt.on{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn) inset;color:var(--warn)}.opt.cal{border-style:dashed;border-color:var(--a1)}.opt.close{align-items:center;margin-top:10px;background:var(--a1);color:#05060a;font-weight:800}
+.toast{position:fixed;left:50%;top:16px;transform:translate(-50%,-140%);z-index:40;width:min(92%,420px);background:linear-gradient(90deg,#1b1530,#0f2028);border:1px solid var(--warn);border-radius:16px;padding:12px 40px 12px 14px;box-shadow:0 0 30px rgba(255,210,63,.3);transition:transform .35s;font-size:14px}.toast.show{transform:translate(-50%,0)}.toast .tx{position:absolute;right:8px;top:8px;border:0;background:none;color:var(--mut);font-size:16px;cursor:pointer}
+.alist{display:grid;gap:6px}.arow{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:6px}.arow span{flex:1}.arow small{display:block;color:var(--mut);font-size:12px}
+.backbtn{flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--a1);border-radius:20px;padding:6px 12px;font-weight:700;font-size:13.5px;cursor:pointer;box-shadow:0 0 10px rgba(0,240,255,.15)}.backbtn[hidden]{display:none}.backbtn:hover{border-color:var(--a1)}@media(max-width:380px){.backbtn span{display:none}}
+.chbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chbtns .chip{font-size:12.5px;padding:4px 10px}
+.navback{display:none}
+@media(min-width:900px){.backbtn{display:none!important}nav .navback{display:flex;margin-top:10px;border-top:1px solid var(--line);border-radius:0 0 12px 12px;padding-top:14px}nav .navback:disabled{opacity:.35;cursor:default}}
+.dclock{display:flex;align-items:center;gap:9px;padding:6px 12px 5px;border-radius:12px;background:linear-gradient(180deg,#04120f,#071a16);border:1px solid rgba(45,255,162,.35);box-shadow:inset 0 0 14px rgba(45,255,162,.12),0 0 16px rgba(45,255,162,.15)}
+.livedot{flex:0 0 auto;margin-left:6px}.top .livedot{align-self:center}
+.dcol{display:flex;flex-direction:column;align-items:flex-end;line-height:1}
+.dtime{font-family:ui-monospace,"SFMono-Regular","Cascadia Mono",Menlo,Consolas,monospace;font-weight:800;font-size:21px;letter-spacing:.06em;color:#4dffb0;text-shadow:0 0 6px rgba(45,255,162,.9),0 0 16px rgba(45,255,162,.45);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dtime .col{animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:.25}}
+.dtime em{font-style:normal;font-size:11px;margin-left:4px;letter-spacing:.08em;vertical-align:2px}
+.dclock small{font-size:10px;color:#7fbfa6;letter-spacing:.12em;margin-top:3px;font-family:ui-monospace,Menlo,Consolas,monospace}
+@media(min-width:900px){.dtime{font-size:28px}.dtime em{font-size:13px}.dclock small{font-size:11px}.dclock{padding:8px 16px 7px}}
+@media(max-width:370px){.dtime{font-size:17px}}
+.calc select{width:100%;min-width:0;background:rgba(5,6,10,.6);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font-size:15px;color:var(--ink)}
+.notel{display:grid;gap:4px;font-size:12.5px;color:var(--mut);margin-top:10px}.notel input{width:100%;box-sizing:border-box;background:rgba(5,6,10,.6);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font-size:15px;color:var(--ink)}
+.savebtn{margin-top:10px;width:100%;border:0;border-radius:14px;padding:12px;font-weight:800;font-size:15px;cursor:pointer;background:linear-gradient(90deg,var(--a1),var(--a2));color:#05060a}
 .pend{color:var(--warn);font-size:11.5px;font-weight:700}
 .dash,.colA,.colB{min-width:0}
 /* ---------- desktop / laptop ---------- */
@@ -117,14 +139,14 @@ table.hist{width:100%;border-collapse:collapse;font-size:13.5px}table.hist th{co
 </head>
 <body>
 <header>
- <div class="top"><div class="logo"><img src="icon.svg" alt=""></div><h1 id="ttl">MacroLens</h1><div class="live"><span class="dot"></span><span id="clock" class="num"></span></div></div>
+ <div class="top"><button id="backbtn" class="backbtn" hidden aria-label="Back">← <span>Back</span></button><div class="logo"><img src="icon.svg" alt=""></div><h1 id="ttl">MacroLens</h1><span class="dot livedot" title="Live"></span><div class="dclock" aria-label="Indian time"><div class="dcol"><div class="dtime"><span id="clock"></span><em id="campm"></em></div><small id="cdate"></small></div></div></div>
  <div class="lang" role="group" aria-label="Language"><button data-lang="bn">বাংলা</button><button data-lang="en">English</button><button data-lang="both">দুটোই</button><span id="upd"></span><button id="upbtn" class="upbtn" title="Update app and data"><i>⟳</i> Update</button></div>
  <div id="newver" class="newver" hidden>✨ New version available <button id="newverbtn">Update now</button></div>
 </header>
 <div class="marq"><div class="ticker" id="ticker" aria-label="Prices"></div></div>
 <main id="view"><div class="loading">Loading…</div></main>
 <nav id="nav"></nav>
-<script src="knowledge.js"></script>
-<script src="app.js"></script>
+<script src="knowledge.js?v=__V__"></script>
+<script src="app.js?v=__V__"></script>
 </body>
 </html>
