@@ -6,7 +6,7 @@ Writes JSON files into site/data/ which the app reads.
 Each source is independent: if one fails, the others still update and the
 last good value is kept (read back from the live site).
 """
-import csv, io, json, os, re, sys, time, urllib.parse, urllib.request
+import csv, io, json, os, re, sys, time, urllib.parse, urllib.request, zipfile
 from datetime import datetime, timedelta, timezone, date
 from email.utils import parsedate_to_datetime
 from xml.etree import ElementTree as ET
@@ -702,11 +702,124 @@ def fetch_news():
     save("news.json", {"updated": NOW.isoformat(), "items": items[:250]})
 
 
+# --------------------------------------------------------------------------- futures (backwardation scanner)
+FO_IDX = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"}
+MCX = [("CRUDEOIL", "Crude oil", "crude", "₹/bbl"), ("NATURALGAS", "Natural gas", "crude", "₹/mmBtu"),
+       ("GOLD", "Gold", "gold", "₹/10g"), ("GOLDM", "Gold mini", "gold", "₹/10g"),
+       ("SILVER", "Silver", "gold", "₹/kg"), ("SILVERM", "Silver mini", "gold", "₹/kg"),
+       ("COPPER", "Copper", "metal", "₹/kg"), ("ZINC", "Zinc", "metal", "₹/kg"), ("ALUMINIUM", "Aluminium", "metal", "₹/kg"),
+       ("LEAD", "Lead", "metal", "₹/kg"), ("NICKEL", "Nickel", "metal", "₹/kg")]
+MON = "FGHJKMNQUVXZ"
+
+
+def _status(b):
+    return "flat" if b is None or abs(b) < 0.02 else ("back" if b < 0 else "cont")
+
+
+def _hist(old, key, day, b):
+    h = [x for x in (old.get(key, {}).get("h") or []) if x[0] != day]
+    if b is not None: h.append([day, round(b, 3)])
+    return h[-20:]
+
+
+def _nse_rows(prev):
+    """Latest NSE F&O daily file. Re-uses the published copy when nothing newer exists."""
+    today = NOW.astimezone(IST).date()
+    for k in range(0, 9):
+        d = today - timedelta(days=k)
+        if d.weekday() >= 5: continue
+        if prev.get("nse_date") == d.isoformat():
+            return d, None  # already have the newest file
+        url = f"https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{d:%Y%m%d}_F_0000.csv.zip"
+        try:
+            b = get(url, timeout=45, tries=1, headers={"Referer": "https://www.nseindia.com/"})
+        except Exception:
+            continue
+        z = zipfile.ZipFile(io.BytesIO(b))
+        return d, list(csv.DictReader(io.StringIO(z.read(z.namelist()[0]).decode("utf-8", "replace"))))
+    raise RuntimeError("no NSE F&O file in the last 9 days")
+
+
+def fetch_futures():
+    prev = load_prev("futures.json")
+    old = {x["s"]: x for x in prev.get("items", [])}
+    if FAST and prev:
+        save("futures.json", prev); return
+    out = {"updated": NOW.isoformat(), "nse_date": prev.get("nse_date"), "mcx_ts": prev.get("mcx_ts"), "items": []}
+    keep = lambda t: [x for x in prev.get("items", []) if x["t"] in t]
+    # ---- NSE stock + index futures
+    try:
+        d, rows = _nse_rows(prev)
+        if rows is None:
+            out["items"] += keep(("stk", "idx")); ok("futures:nse", f"{d} (no newer file yet)")
+        else:
+            day, grp = d.isoformat(), {}
+            for r in rows:
+                if r.get("FinInstrmTp") not in ("STF", "IDF"): continue
+                grp.setdefault(r["TckrSymb"], []).append(r)
+            for sym, rs in grp.items():
+                rs.sort(key=lambda r: r["XpryDt"])
+                spot = fnum(rs[0].get("UndrlygPric"))
+                cs = []
+                for r in rs[:3]:
+                    px = fnum(r.get("SttlmPric")) or fnum(r.get("ClsPric"))
+                    if not px: continue
+                    cs.append({"x": r["XpryDt"][:10], "p": px, "oi": int(fnum(r.get("OpnIntrst")) or 0), "doi": int(fnum(r.get("ChngInOpnIntrst")) or 0),
+                               "v": int(fnum(r.get("TtlTradgVol")) or 0), "tv": round((fnum(r.get("TtlTrfVal")) or 0) / 1e7, 2)})
+                if not cs or not spot: continue
+                b = (cs[0]["p"] - spot) / spot * 100
+                dte = max(1, (date.fromisoformat(cs[0]["x"]) - d).days)
+                cv = (cs[1]["p"] - cs[0]["p"]) / cs[0]["p"] * 100 if len(cs) > 1 else None
+                o = old.get(sym, {})
+                out["items"].append({"s": sym, "t": "idx" if rs[0]["FinInstrmTp"] == "IDF" else "stk", "spot": spot, "c": cs,
+                                     "b": round(b, 3), "ann": round(b * 365 / dte, 2), "cv": None if cv is None else round(cv, 3), "dte": dte,
+                                     "st": _status(b), "was": o.get("st") if o.get("d") != day else o.get("was"), "d": day,
+                                     "h": _hist(old, sym, day, b)})
+            out["nse_date"] = day
+            ok("futures:nse", f"{day} · {len(grp)} symbols")
+    except Exception as e:
+        bad("futures:nse", e); out["items"] += keep(("stk", "idx"))
+    # ---- MCX commodity futures (prices via TradingView's public scanner)
+    try:
+        ist = NOW.astimezone(IST); y, m = ist.year, ist.month
+        months = [(y + (m - 1 + k) // 12, (m - 1 + k) % 12) for k in range(0, 8)]
+        tick = [f"MCX:{s}{MON[mm]}{yy}" for s, *_ in MCX for yy, mm in months]
+        body = json.dumps({"symbols": {"tickers": tick, "query": {"types": []}}, "columns": ["close", "volume", "expiration", "open_interest"]}).encode()
+        req = urllib.request.Request("https://scanner.tradingview.com/global/scan", data=body, headers={"User-Agent": UA, "Content-Type": "application/json", "Origin": "https://www.tradingview.com", "Referer": "https://www.tradingview.com/"})
+        res = json.loads(urllib.request.urlopen(req, timeout=30).read())["data"]
+        by = {}
+        for r in res:
+            cl, vol, ex, oi = r["d"]
+            if not cl or not ex: continue
+            ex = str(int(ex)); x = f"{ex[:4]}-{ex[4:6]}-{ex[6:]}"
+            if x < ist.date().isoformat(): continue
+            base = r["s"].split(":")[1][:-5]
+            by.setdefault(base, []).append({"x": x, "p": cl, "oi": int(oi or 0), "v": int(vol or 0)})
+        day, n = ist.date().isoformat(), 0
+        for s, name, ch, unit in MCX:
+            cs = sorted(by.get(s, []), key=lambda c: c["x"])
+            cs = [c for c in cs if c["oi"] > 0 or c["v"] > 0][:4]
+            if len(cs) < 2: continue
+            b = (cs[1]["p"] - cs[0]["p"]) / cs[0]["p"] * 100  # next vs near: negative = backwardation
+            dte = max(1, (date.fromisoformat(cs[0]["x"]) - ist.date()).days)
+            act = max(range(len(cs)), key=lambda i: cs[i]["v"])
+            o = old.get(s, {}); n += 1
+            out["items"].append({"s": s, "name": name, "t": "com", "ch": ch, "unit": unit, "spot": None, "c": cs, "b": round(b, 3), "cv": round(b, 3),
+                                 "ann": None, "dte": dte, "act": act, "st": _status(b), "was": o.get("st") if o.get("d") != day else o.get("was"), "d": day,
+                                 "h": _hist(old, s, day, b)})
+        if not n: raise RuntimeError("no MCX contracts returned")
+        out["mcx_ts"] = NOW.isoformat(); ok("futures:mcx", f"{n} commodities")
+    except Exception as e:
+        bad("futures:mcx", e); out["items"] += keep(("com",))
+    save("futures.json", out)
+
+
 if __name__ == "__main__":
     prices = fetch_prices()
     data = fetch_data()
     build_calendar(data)
     fetch_news()
+    fetch_futures()
     if FAST:
         st = load_prev("status.json").get("sources", {}); st.update(STATUS); STATUS.clear(); STATUS.update(st)
     save("status.json", {"updated": NOW.isoformat(), "sources": STATUS, "fast": FAST})

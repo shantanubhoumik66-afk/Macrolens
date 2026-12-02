@@ -2,7 +2,8 @@
 const store = {get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }};
 const S = {lang: store.get("ml-lang", "both"), tab: "today", filter: "all", q: ""};
-const D = {prices: [], data: [], cal: [], news: [], status: {}, upd: {}};
+const D = {prices: [], data: [], cal: [], news: [], status: {}, upd: {}, fut: null};
+const FS = {q: "", st: "all", ty: "all", liq: true, sort: "b", dir: 1};
 
 const W = (en, bn) => S.lang === "en" ? en : S.lang === "bn" ? bn : `${bn}<span class="en2">${en}</span>`;
 const w = o => W(o.en, o.bn);
@@ -50,13 +51,61 @@ async function updateNow(btn) {
 /* ---------------- loading ---------------- */
 async function j(f) { const r = await fetch(`data/${f}?t=${Math.floor(Date.now() / 300000)}`); if (!r.ok) throw new Error(f); return r.json(); }
 async function load() {
-  const [p, d, c, n, s] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json")]);
+  const [p, d, c, n, s, f] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json")]);
+  if (f.value) D.fut = f.value;
   if (p.value) { D.prices = p.value.items; D.upd.prices = p.value.updated; }
   if (d.value) { D.data = d.value.items; D.upd.data = d.value.updated; }
   if (c.value) { D.cal = c.value.events.filter(e => EVENTS[e.id]); }
   if (n.value) { D.news = n.value.items; }
   if (s.value) { D.status = s.value; }
   render();
+}
+
+
+/* ---------------- futures / backwardation ---------------- */
+const FST = {back: {en: "Backwardation", bn: "ব্যাকওয়ার্ডেশন", c: "up"}, cont: {en: "Contango", bn: "কনট্যাঙ্গো", c: "mut"}, flat: {en: "Flat", bn: "সমান", c: "mut"}};
+const pc2 = v => v == null ? "—" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
+const isNew = x => x.st === "back" && x.was && x.was !== "back";
+const liquid = x => x.t === "com" ? x.c[0].oi > 0 : (x.c[0].tv || 0) >= 10;
+const fname = x => x.t === "com" ? `${x.name} <small class="ev-t">MCX</small>` : esc(x.s);
+const stBadge = x => `<span class="fst ${x.st}">${ws(FST[x.st])}</span>${isNew(x) ? ` <span class="badge soon">${Ws("NEW", "নতুন")}</span>` : ""}`;
+function futList() {
+  const all = (D.fut && D.fut.items) || [], q = FS.q.trim().toUpperCase();
+  let a = all.filter(x => (FS.ty === "all" || x.t === FS.ty || (FS.ty === "new" && isNew(x))) && (FS.st === "all" || x.st === FS.st) && (!FS.liq || q || liquid(x)) &&
+    (!q || x.s.includes(q) || (x.name || "").toUpperCase().includes(q)));
+  const key = {b: x => x.b, ann: x => x.ann ?? x.b, cv: x => x.cv ?? 0, s: x => x.s, oi: x => -(x.c[0].doi || 0) / Math.max(1, x.c[0].oi)}[FS.sort];
+  a.sort((m, n) => { const u = key(m), v = key(n); return (u < v ? -1 : u > v ? 1 : 0) * FS.dir; });
+  return a;
+}
+function lineSVG(pts, opt = {}) {  // pts: [{l, v}]
+  if (pts.length < 2) return "";
+  const W0 = 320, H0 = 150, px = 36, py = 22, vs = pts.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), r = hi - lo || hi * .001 || 1;
+  const X = i => px + i * (W0 - 2 * px) / (pts.length - 1), Y = v => H0 - py - (v - lo) / r * (H0 - 2 * py);
+  const col = opt.col || "var(--a1)";
+  return `<svg viewBox="0 0 ${W0} ${H0}" class="fchart" role="img" aria-label="${esc(opt.label || "")}"><polyline fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" points="${pts.map((p, i) => X(i) + "," + Y(p.v)).join(" ")}" style="filter:drop-shadow(0 0 4px ${col})"/>${pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="4.5" fill="${i === 0 && opt.firstHollow ? "var(--bg)" : col}" stroke="${col}" stroke-width="2"/><text x="${X(i)}" y="${Y(p.v) - 9}" text-anchor="middle" class="fv">${num(p.v, opt.d ?? 2)}</text><text x="${X(i)}" y="${H0 - 4}" text-anchor="middle" class="fl">${esc(p.l)}</text>`).join("")}</svg>`;
+}
+function barSVG(h) {  // basis history [[day, b]]
+  if (!h.length) return "";
+  const W0 = 320, H0 = 130, m = Math.max(.05, ...h.map(x => Math.abs(x[1]))), mid = H0 / 2 - 6, bw = Math.min(22, (W0 - 20) / h.length - 3);
+  return `<svg viewBox="0 0 ${W0} ${H0}" class="fchart" role="img" aria-label="basis history"><line x1="6" x2="${W0 - 6}" y1="${mid}" y2="${mid}" stroke="var(--line)"/>${h.map((x, i) => { const hh = Math.abs(x[1]) / m * (mid - 14), xx = 10 + i * (bw + 3), neg = x[1] < 0;
+    return `<rect x="${xx}" y="${neg ? mid : mid - hh}" width="${bw}" height="${Math.max(1, hh)}" rx="3" fill="${neg ? "var(--up)" : "var(--dn)"}" opacity=".85"><title>${x[0]}: ${pc2(x[1])}</title></rect>`; }).join("")}<text x="8" y="12" class="fl" text-anchor="start">${pc2(m)}</text><text x="8" y="${H0 - 18}" class="fl" text-anchor="start">${pc2(-m)}</text><text x="10" y="${H0 - 3}" class="fl" text-anchor="start">${esc(h[0][0].slice(5))}</text><text x="${W0 - 8}" y="${H0 - 3}" class="fl" text-anchor="end">${esc(h[h.length - 1][0].slice(5))}</text></svg>`;
+}
+function futDetail(sym) {
+  const x = ((D.fut && D.fut.items) || []).find(i => i.s === sym);
+  if (!x) return `<div class="empty">${Ws("Not found.", "পাওয়া যায়নি।")}</div>`;
+  const mon = d => new Date(d + "T00:00:00Z").toLocaleString("en-IN", {month: "short", timeZone: "UTC"});
+  const pts = (x.spot ? [{l: Ws("Spot", "স্পট"), v: x.spot}] : []).concat(x.c.map((c, i) => ({l: [Ws("Near", "নিয়ার"), Ws("Next", "নেক্সট"), Ws("Far", "ফার"), "4th"][i] + " " + mon(c.x), v: c.p})));
+  const com = x.t === "com", dec = x.spot && x.spot > 5000 ? 1 : 2;
+  const link = com ? `https://www.tradingview.com/symbols/MCX-${x.s}1!/` : `https://www.nseindia.com/get-quotes/derivatives?symbol=${encodeURIComponent(x.s)}`;
+  const curveCol = x.st === "back" ? "var(--up)" : "var(--a1)";
+  return `<h2>⏳ ${fname(x)} ${stBadge(x)}</h2>
+  <div class="card"><div class="fkpi"><div><small>${com ? Ws("Next − Near", "নেক্সট − নিয়ার") : Ws("Basis (Near − Spot)", "বেসিস (নিয়ার − স্পট)")}</small><b class="${x.b < 0 ? "up" : x.b > 0 ? "dn" : ""}">${pc2(x.b)}</b></div>${com ? "" : `<div><small>${Ws("Annualised", "বার্ষিক হারে")}</small><b>${pc2(x.ann)}</b></div><div><small>${Ws("Next − Near", "নেক্সট − নিয়ার")}</small><b>${pc2(x.cv)}</b></div>`}<div><small>${Ws("Days to expiry", "এক্সপায়ারি বাকি")}</small><b>${x.dte}</b></div></div>
+  <div class="sh" style="margin-top:12px">📈 ${Ws("Term structure", "টার্ম স্ট্রাকচার")} ${com ? "" : Ws("(spot → futures)", "(স্পট → ফিউচার)")}</div>${lineSVG(pts, {col: curveCol, firstHollow: !!x.spot, d: dec, label: "term structure"})}
+  <p class="ev-t">${x.st === "back" ? Ws("Curve slopes DOWN — later contracts are cheaper. Buyers want it NOW: tight supply or strong near-term demand.", "কার্ভ নিচের দিকে — পরের কন্ট্র্যাক্ট সস্তা। এখনই চাহিদা বেশি: সাপ্লাই টাইট বা কাছের চাহিদা শক্ত।") : Ws("Curve slopes UP — later contracts cost more (cost of carry: interest, storage). This is the normal state.", "কার্ভ উপরের দিকে — পরের কন্ট্র্যাক্ট দামি (ক্যারি খরচ: সুদ, স্টোরেজ)। এটাই স্বাভাবিক অবস্থা।")}</p></div>
+  <div class="card"><div class="sh">📊 ${Ws("Basis history (last 20 days)", "বেসিস ইতিহাস (শেষ ২০ দিন)")}</div>${x.h.length > 1 ? barSVG(x.h) : `<div class="empty" style="padding:16px">${Ws("History builds up one bar per trading day — come back tomorrow.", "প্রতি ট্রেডিং দিনে একটা করে বার যোগ হবে — কাল আবার দেখুন।")}</div>`}<p class="ev-t">${Ws("Green bar = backwardation that day, red = contango.", "সবুজ বার = সেদিন ব্যাকওয়ার্ডেশন, লাল = কনট্যাঙ্গো।")}</p></div>
+  <div class="card" style="overflow-x:auto"><table class="hist"><thead><tr><th>${Ws("Contract", "কন্ট্র্যাক্ট")}</th><th>${Ws("Price", "দাম")}</th><th>OI</th>${com ? "" : `<th>${Ws("OI chg", "OI পরিবর্তন")}</th>`}<th>${Ws("Volume", "ভলিউম")}</th></tr></thead><tbody>${x.spot ? `<tr><td>${Ws("Spot", "স্পট")}</td><td>${num(x.spot, 2)}</td><td>—</td><td>—</td><td>—</td></tr>` : ""}${x.c.map((c, i) => `<tr><td>${fmtT(c.x + "T06:00:00Z", {day: "numeric", month: "short", year: "2-digit"})}${com && i === x.act ? ` <span class="badge live">${Ws("most active", "সবচেয়ে সক্রিয়")}</span>` : ""}</td><td>${num(c.p, 2)}</td><td>${c.oi.toLocaleString("en-IN")}</td>${com ? "" : `<td class="${c.doi > 0 ? "up" : c.doi < 0 ? "dn" : ""}">${c.doi > 0 ? "+" : ""}${c.doi.toLocaleString("en-IN")}</td>`}<td>${c.v.toLocaleString("en-IN")}</td></tr>`).join("")}</tbody></table>
+  <div class="upd">${com ? Ws("MCX prices (delayed) via TradingView", "MCX দাম (বিলম্বিত), TradingView থেকে") : Ws("NSE end-of-day file", "NSE দিনের শেষের ফাইল")} · ${ext(link, Ws("Open chart", "চার্ট খুলুন"))}</div></div>
+  ${com ? `<div class="note">${Ws("MCX has no single spot price feed here, so for commodities the app compares the near contract with the next one. Next cheaper than near = backwardation.", "এখানে MCX-এর স্পট দাম নেই, তাই কমোডিটির ক্ষেত্রে নিয়ার ও নেক্সট কন্ট্র্যাক্ট তুলনা করা হয়। নেক্সট নিয়ারের চেয়ে সস্তা = ব্যাকওয়ার্ডেশন।")}${x.ch === "crude" && x.s.startsWith("NATURAL") ? "<br>" + Ws("Natural gas is seasonal: winter months are usually priced above spring months every year, so a big gap here is partly normal.", "প্রাকৃতিক গ্যাস মৌসুমি: প্রতি বছর শীতের মাসের দাম সাধারণত বসন্তের মাসের চেয়ে বেশি থাকে, তাই এখানে বড় ফারাক আংশিক স্বাভাবিক।") : ""}</div>` : `<div class="note">${Ws("In stocks, futures below spot often means heavy short selling, a dividend coming before expiry, or arbitrage selling. Check news and OI change before reading it as a signal. For study, not investment advice.", "শেয়ারে ফিউচার স্পটের নিচে মানে প্রায়ই বেশি শর্ট সেলিং, এক্সপায়ারির আগে ডিভিডেন্ড, বা আর্বিট্রাজ বিক্রি। সংকেত ধরার আগে খবর ও OI পরিবর্তন দেখুন। পড়াশোনার জন্য, বিনিয়োগ পরামর্শ নয়।")}</div>`}`;
 }
 
 /* ---------------- pieces ---------------- */
@@ -312,6 +361,22 @@ const V = {
       <p class="ev-t">${Ws("“EIA > API” means EIA's change is bigger in size (ignoring the minus sign). Positive difference = more oil in storage than last week → bearish; negative difference = less oil → bullish. The app cannot see the 10-minute candle — confirm it on your chart. For study, not investment advice.", "“EIA > API” মানে EIA-র পরিবর্তনের মাপ বড় (মাইনাস চিহ্ন বাদে)। ধনাত্মক পার্থক্য = গত সপ্তাহের চেয়ে বেশি তেল মজুদ → Bearish; ঋণাত্মক পার্থক্য = কম তেল → Bullish। অ্যাপ ১০ মিনিটের ক্যান্ডেল দেখতে পায় না — চার্টে নিশ্চিত করুন। পড়াশোনার জন্য, বিনিয়োগ পরামর্শ নয়।")}</p></div>`;
     return h;
   },
+  fut() {
+    if (S.filter.startsWith("sym:")) return futDetail(S.filter.slice(4));
+    if (!D.fut) return `<h2>⏳ ${W("Backwardation scanner", "ব্যাকওয়ার্ডেশন স্ক্যানার")}</h2><div class="empty">${Ws("Futures data is loading for the first time…", "প্রথমবার ফিউচার ডেটা লোড হচ্ছে…")}</div>`;
+    const all = D.fut.items, list = futList(), nb = all.filter(x => x.st === "back").length, nn = all.filter(isNew).length;
+    const ch = (k, v, l) => `<button class="chip" aria-pressed="${FS[k] === v}" data-fs="${k}|${v}">${l}</button>`;
+    const th = (k, l) => `<th class="srt${FS.sort === k ? " on" : ""}" data-fsort="${k}">${l}${FS.sort === k ? (FS.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
+    return `<h2>⏳ ${W("Backwardation scanner", "ব্যাকওয়ার্ডেশন স্ক্যানার")}</h2>
+    <div class="fkpi card"><div><small>${Ws("In backwardation", "ব্যাকওয়ার্ডেশনে")}</small><b class="up">${nb}</b></div><div><small>${Ws("New today", "আজ নতুন")}</small><b class="warn">${nn}</b></div><div><small>${Ws("Scanned", "স্ক্যান হয়েছে")}</small><b>${all.length}</b></div></div>
+    <input class="search" id="fq" type="search" placeholder="${Ws("Search a stock or commodity… (e.g. RELIANCE, CRUDEOIL)", "শেয়ার বা কমোডিটি খুঁজুন… (যেমন RELIANCE, CRUDEOIL)")}" value="${esc(FS.q)}" autocomplete="off">
+    <div class="chips">${ch("st", "all", Ws("All", "সব"))}${ch("st", "back", "🟢 " + ws(FST.back))}${ch("st", "cont", ws(FST.cont))}</div>
+    <div class="chips">${ch("ty", "all", Ws("All types", "সব ধরন"))}${ch("ty", "stk", Ws("Stocks", "শেয়ার"))}${ch("ty", "idx", Ws("Indices", "ইনডেক্স"))}${ch("ty", "com", Ws("Commodities", "কমোডিটি"))}${ch("ty", "new", "✨ " + Ws("New today", "আজ নতুন"))}<button class="chip" aria-pressed="${FS.liq}" data-fliq="1">💧 ${Ws("Liquid only", "শুধু লিকুইড")}</button></div>
+    <div class="card" style="overflow-x:auto;padding:6px 8px"><table class="hist ftab"><thead><tr>${th("s", Ws("Name", "নাম"))}<th>${Ws("Spot", "স্পট")}</th><th>${Ws("Near fut", "নিয়ার")}</th>${th("b", Ws("Basis", "বেসিস"))}${th("ann", Ws("Annual", "বার্ষিক"))}${th("cv", Ws("Next−Near", "নেক্সট−নিয়ার"))}${th("oi", Ws("OI build", "OI বৃদ্ধি"))}<th>${Ws("Status", "অবস্থা")}</th><th>${Ws("20d", "২০দিন")}</th></tr></thead>
+    <tbody>${list.slice(0, 300).map(x => `<tr class="frow" data-fsym="${esc(x.s)}"><td><b>${fname(x)}</b></td><td>${x.spot ? num(x.spot, 2) : "—"}</td><td>${num(x.c[0].p, 2)}</td><td class="${x.b < 0 ? "up" : "dn"}"><b>${pc2(x.b)}</b></td><td>${x.ann != null ? pc2(x.ann) : "—"}</td><td class="${x.cv < 0 ? "up" : ""}">${pc2(x.cv)}</td><td class="${x.c[0].doi > 0 ? "up" : x.c[0].doi < 0 ? "dn" : ""}">${x.c[0].oi && x.c[0].doi != null ? pc2((x.c[0].doi || 0) / x.c[0].oi * 100) : "—"}</td><td>${stBadge(x)}</td><td>${x.h.length > 1 ? spark(x.h.map(h => h[1]), true, true) : "—"}</td></tr>`).join("")}</tbody></table>
+    ${list.length ? "" : `<div class="empty">${Ws("Nothing matches these filters.", "এই ফিল্টারে কিছু নেই।")}</div>`}</div>
+    <div class="note">${W(`<b>Backwardation</b> = futures cheaper than spot (stocks) or the next contract cheaper than the near one (commodities). <b>Contango</b> = the normal opposite. Basis = (Near − Spot) ÷ Spot. Tap a row for the curve and 20-day history.<br>Stocks: NSE end-of-day file (${D.fut.nse_date || "—"}), updates after about 7 pm IST. Commodities: MCX, delayed, updated hourly. “Liquid only” hides stocks with under ₹10 cr turnover in the near contract.`, `<b>ব্যাকওয়ার্ডেশন</b> = ফিউচার স্পটের চেয়ে সস্তা (শেয়ার) বা নেক্সট কন্ট্র্যাক্ট নিয়ারের চেয়ে সস্তা (কমোডিটি)। <b>কনট্যাঙ্গো</b> = স্বাভাবিক উল্টো অবস্থা। বেসিস = (নিয়ার − স্পট) ÷ স্পট। কার্ভ ও ২০ দিনের ইতিহাস দেখতে সারিতে ট্যাপ করুন।<br>শেয়ার: NSE দিনের শেষের ফাইল (${D.fut.nse_date || "—"}), সন্ধ্যা ~৭টার পর আপডেট। কমোডিটি: MCX, বিলম্বিত, প্রতি ঘণ্টায়। “শুধু লিকুইড” নিয়ার কন্ট্র্যাক্টে ₹১০ কোটির কম টার্নওভারের শেয়ার লুকায়।`)}</div>`;
+  },
   cal() {
     let h = `<h2>🗓️ ${W("Release calendar (IST)", "রিলিজ ক্যালেন্ডার (IST)")}</h2>${chips()}${(() => { const act = Object.entries(ALERTS).filter(([k]) => new Date(k.split("|")[1]) > Date.now() - 5 * 60000);
       return act.length ? `<div class="card alist"><b>🔔 ${Ws("Your alerts", "আপনার অ্যালার্ট")}</b>${act.map(([k, v]) => { const [id, ts] = k.split("|"); return `<div class="arow"><span>${EVENTS[id] ? ws(EVENTS[id].n) : id}<small>${fmtT(ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(ts)} · ${v.mode === "rep3" ? Ws("3 times", "৩ বার") : Ws("one time", "একবার")}</small></span><button class="bell on" data-bell="${esc(k)}">✎</button></div>`; }).join("")}</div>` : `<div class="note" style="margin:6px 0">🔕 ${Ws("Tap the bell on any upcoming release to get an alert before it.", "যেকোনো আসন্ন রিলিজের ঘণ্টায় ট্যাপ করে আগে অ্যালার্ট নিন।")}</div>`; })()}
@@ -354,6 +419,7 @@ const V = {
 
 const NAV = [["today", {en: "Today", bn: "আজ"}, '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'],
   ["sig", {en: "Signals", bn: "সংকেত"}, '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'],
+  ["fut", {en: "Futures", bn: "ফিউচার"}, '<path d="M3 17l5-5 4 3 8-8"/><path d="M14 7h6v6"/>'],
   ["cal", {en: "Calendar", bn: "ক্যালেন্ডার"}, '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],
   ["data", {en: "Data", bn: "ডেটা"}, '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
   ["news", {en: "News", bn: "খবর"}, '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/>'],
@@ -379,6 +445,8 @@ function render() {
     const r = crudeRule({a: A, p: Ap}, E != null && Ep != null ? {a: E, p: Ep} : null);
     out.innerHTML = `${decisionBadge(r, true)}<div class="steps">${r.steps.map(([ok, t]) => `<div class="${ok ? "okk" : "nok"}">${ok ? "✓" : "✗"} ${t}</div>`).join("")}</div>`; };
   ["cA", "cAp", "cE", "cEp", "cC"].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener("input", calc); }); calc();
+  const fq = document.getElementById("fq");
+  if (fq) fq.addEventListener("input", e => { FS.q = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("fq"); n.focus(); n.setSelectionRange(pos, pos); });
   const qi = document.getElementById("q");
   if (qi) qi.addEventListener("input", e => { S.q = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("q"); n.focus(); n.setSelectionRange(pos, pos); });
 }
@@ -410,7 +478,7 @@ document.addEventListener("click", e => {
   if (e.target.closest("[data-closesheet]")) { const s = document.querySelector(".sheet"); if (s) s.remove(); render(); return; }
   if (e.target.closest(".toast .tx")) { document.getElementById("toast").classList.remove("show"); return; }
   const fl = e.target.closest(".flip");
-  const t = e.target.closest("button,.tli"); 
+  const t = e.target.closest("button,.tli,[data-fsym],[data-fsort]"); 
   if (!t && fl && !e.target.closest("a")) { fl.classList.toggle("f"); return; }
   if (!t) return;
   if (t.dataset.pick != null) { e.stopPropagation(); const r = document.getElementById("qres"); r.innerHTML = t.dataset.ans === "1" ? `<span class="up">✓ ${Ws("Right!", "ঠিক!")}</span> ${Ws("Tap the card to flip back.", "ফিরতে কার্ডে ট্যাপ করুন।")}` : `<span class="dn">✗ ${Ws("Not quite — check the scenario box.", "হয়নি — সিনারিও বক্স দেখুন।")}</span>`; return; }
@@ -426,6 +494,10 @@ document.addEventListener("click", e => {
       return [x.saved, x.week, x.apiA, x.apiP, r.fA, x.eiaA ?? "", x.eiaP ?? "", r.fE ?? "", r.state === "trade" ? r.side : r.state === "none" ? "NO TRADE" : "WAIT", x.candle, x.note]; }));
     const csv = "\ufeff" + rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
     const u = URL.createObjectURL(new Blob([csv], {type: "text/csv"})), l = document.createElement("a"); l.href = u; l.download = "macrolens-signal-records.csv"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return; }
+  if (t.dataset.fs) { const [k, v] = t.dataset.fs.split("|"); FS[k] = v; render(); return; }
+  if (t.dataset.fliq) { FS.liq = !FS.liq; render(); return; }
+  if (t.dataset.fsort) { const k = t.dataset.fsort; if (FS.sort === k) FS.dir *= -1; else { FS.sort = k; FS.dir = k === "s" ? 1 : 1; } render(); return; }
+  if (t.dataset.fsym) { go("fut", "sym:" + t.dataset.fsym); return; }
   if (t.id === "backbtn" || t.id === "navback") { if (DEPTH > 0) history.back(); else go("today"); return; }
   if (t.dataset.lang) { S.lang = t.dataset.lang; store.set("ml-lang", S.lang); render(); return; }
   if (t.dataset.go) { go(t.dataset.go); return; }
