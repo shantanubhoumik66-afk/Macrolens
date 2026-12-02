@@ -23,7 +23,7 @@ const until = iso => { let m = Math.round((new Date(iso) - Date.now()) / 60000);
   const d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); m = m % 60;
   return d ? Ws(`in ${d}d ${h}h`, `${d} দিন ${h} ঘণ্টা পরে`) : h ? Ws(`in ${h}h ${m}m`, `${h} ঘণ্টা ${m} মিনিট পরে`) : Ws(`in ${m} min`, `${m} মিনিট পরে`); };
 
-const DEC = {usdinr: 2, gold: 1, silver: 2, copper: 3, natgas: 3, brent: 2, wti: 2, aluminium: 0, dxy: 2, nifty: 0, banknifty: 0, us10y: 2};
+const DEC = {usdinr: 2, gold: 1, silver: 2, copper: 3, natgas: 3, brent: 2, wti: 2, aluminium: 0, vix: 2, dxy: 2, nifty: 0, banknifty: 0, us10y: 2};
 const num = (v, d = 2) => v == null || isNaN(v) ? "—" : Number(v).toLocaleString("en-IN", {minimumFractionDigits: d, maximumFractionDigits: d});
 const signed = (v, d) => (v > 0 ? "+" : "") + num(v, d);
 const CHANGE_UNITS = {eia_crude: 1, eia_gas: 1, us_nfp: 1, cot_copper: 1, cot_gold: 1, cot_silver: 1, cot_crude: 1, cot_natgas: 1};

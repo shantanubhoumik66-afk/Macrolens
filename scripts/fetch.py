@@ -18,13 +18,14 @@ os.makedirs(OUT, exist_ok=True)
 UTC, IST, NY, CN = timezone.utc, ZoneInfo("Asia/Kolkata"), ZoneInfo("America/New_York"), ZoneInfo("Asia/Shanghai")
 NOW = datetime.now(UTC)
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+BOT = "MacroLens study app (github.com/shantanubhoumik66-afk/Macrolens) macrolens-bot@users.noreply.github.com"
 LIVE = os.environ.get("LIVE_URL", "").rstrip("/")  # e.g. https://user.github.io/Macrolens
 STATUS = {}
 MANUAL = json.load(open(os.path.join(ROOT, "scripts", "manual.json"), encoding="utf-8"))
 
 
-def get(url, timeout=25, headers=None, tries=2):
-    h = {"User-Agent": UA, "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9"}
+def get(url, timeout=25, headers=None, tries=2, ua=None):
+    h = {"User-Agent": ua or UA, "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9"}
     h.update(headers or {})
     last = None
     for i in range(tries):
@@ -63,71 +64,84 @@ def save(fn, obj):
 
 
 # --------------------------------------------------------------------------- prices
-PRICES = [
-    # id, name, yahoo symbol, unit, link
-    ("brent", "Brent crude", "BZ=F", "$/bbl", "https://finance.yahoo.com/quote/BZ%3DF"),
-    ("wti", "WTI crude", "CL=F", "$/bbl", "https://finance.yahoo.com/quote/CL%3DF"),
-    ("natgas", "Natural gas", "NG=F", "$/MMBtu", "https://finance.yahoo.com/quote/NG%3DF"),
-    ("gold", "Gold", "GC=F", "$/oz", "https://finance.yahoo.com/quote/GC%3DF"),
-    ("silver", "Silver", "SI=F", "$/oz", "https://finance.yahoo.com/quote/SI%3DF"),
-    ("copper", "Copper", "HG=F", "$/lb", "https://finance.yahoo.com/quote/HG%3DF"),
-    ("aluminium", "Aluminium", "ALI=F", "$/t", "https://finance.yahoo.com/quote/ALI%3DF"),
-    ("usdinr", "USD/INR", "INR=X", "₹", "https://finance.yahoo.com/quote/INR%3DX"),
-    ("dxy", "Dollar index", "DX-Y.NYB", "", "https://finance.yahoo.com/quote/DX-Y.NYB"),
-    ("nifty", "Nifty 50", "^NSEI", "", "https://www.nseindia.com/"),
-    ("banknifty", "Bank Nifty", "^NSEBANK", "", "https://www.nseindia.com/"),
-    ("us10y", "US 10Y yield", "^TNX", "%", "https://finance.yahoo.com/quote/%5ETNX"),
+PRICES = [  # id, name, CNBC symbol, unit, link   (Nifty / Bank Nifty come from NSE)
+    ("brent", "Brent crude", "@LCO.1", "$/bbl", "https://www.cnbc.com/quotes/@LCO.1"),
+    ("wti", "WTI crude", "@CL.1", "$/bbl", "https://www.cnbc.com/quotes/@CL.1"),
+    ("natgas", "Natural gas", "@NG.1", "$/MMBtu", "https://www.cnbc.com/quotes/@NG.1"),
+    ("gold", "Gold", "@GC.1", "$/oz", "https://www.cnbc.com/quotes/@GC.1"),
+    ("silver", "Silver", "@SI.1", "$/oz", "https://www.cnbc.com/quotes/@SI.1"),
+    ("copper", "Copper", "@HG.1", "$/lb", "https://www.cnbc.com/quotes/@HG.1"),
+    ("aluminium", "Aluminium", "@ALI.1", "$/t", "https://www.cnbc.com/quotes/@ALI.1"),
+    ("usdinr", "USD/INR", "INR=", "₹", "https://www.cnbc.com/quotes/INR="),
+    ("dxy", "Dollar index", ".DXY", "", "https://www.cnbc.com/quotes/.DXY"),
+    ("us10y", "US 10Y yield", "US10Y", "%", "https://www.cnbc.com/quotes/US10Y"),
 ]
+NSE = [("nifty", "Nifty 50", "NIFTY 50"), ("banknifty", "Bank Nifty", "NIFTY BANK"), ("vix", "India VIX", "INDIA VIX")]
 
 
-def yahoo(sym):
-    hosts = ["query1", "query2"]
-    err = None
-    for hst in hosts:
-        try:
-            url = f"https://{hst}.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=1mo&interval=1d"
-            j = json.loads(get(url, tries=1))
-            r = j["chart"]["result"][0]
-            m = r["meta"]
-            closes = [c for c in r["indicators"]["quote"][0]["close"] if c is not None]
-            price = m.get("regularMarketPrice") or closes[-1]
-            prev = m.get("chartPreviousClose") if len(closes) < 2 else closes[-2]
-            # daily change: compare to previous daily close
-            if closes and abs(closes[-1] - price) / price < 0.0005 and len(closes) >= 2:
-                prev = closes[-2]
-            elif closes:
-                prev = closes[-1]
-            t = m.get("regularMarketTime")
-            return {"price": price, "prev": prev, "closes": [round(c, 4) for c in closes[-22:]],
-                    "time": datetime.fromtimestamp(t, UTC).isoformat() if t else None}
-        except Exception as e:
-            err = e
-    raise err
+def fnum(x):
+    try:
+        return float(str(x).replace(",", "").replace("%", "").replace("+", ""))
+    except Exception:
+        return None
 
 
 def fetch_prices():
     old = {p["id"]: p for p in load_prev("prices.json").get("items", [])}
     items = []
-    for pid, name, sym, unit, url in PRICES:
-        try:
-            q = yahoo(sym)
-            chg = q["price"] - q["prev"] if q["prev"] else 0
-            items.append({"id": pid, "name": name, "unit": unit, "price": round(q["price"], 4),
-                          "chg": round(chg, 4), "pct": round(chg / q["prev"] * 100, 2) if q["prev"] else 0,
-                          "closes": q["closes"], "time": q["time"], "url": url, "stale": False})
+
+    def keep(pid, price, prevclose, url, name, unit, t=None):
+        o = old.get(pid, {})
+        closes = list(o.get("closes", []))
+        # hourly history (kept from the previous published copy), up to 7 days
+        if not closes or abs(closes[-1] - price) > 1e-9:
+            closes.append(round(price, 4))
+        closes = closes[-168:]
+        chg = price - prevclose if prevclose else 0
+        items.append({"id": pid, "name": name, "unit": unit, "price": round(price, 4), "chg": round(chg, 4),
+                      "pct": round(chg / prevclose * 100, 2) if prevclose else 0, "closes": closes,
+                      "time": t or NOW.isoformat(), "url": url, "stale": False})
+
+    try:
+        syms = "|".join(p[2] for p in PRICES)
+        j = json.loads(get("https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=" +
+                           urllib.parse.quote(syms, safe="|@.=") + "&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json"))
+        q = {x.get("symbol"): x for x in j["FormattedQuoteResult"]["FormattedQuote"]}
+        for pid, name, sym, unit, url in PRICES:
+            x = q.get(sym, {})
+            last, prevc = fnum(x.get("last")), fnum(x.get("previous_day_closing"))
+            if last is None:
+                bad("price:" + pid, "no quote")
+                if pid in old: o = dict(old[pid]); o["stale"] = True; items.append(o)
+                continue
+            if prevc is None and fnum(x.get("change")) is not None:
+                prevc = last - fnum(x.get("change"))
+            keep(pid, last, prevc, url, name, unit, x.get("last_time"))
             ok("price:" + pid)
-        except Exception as e:
-            bad("price:" + pid, e)
-            if pid in old:
-                o = dict(old[pid]); o["stale"] = True; items.append(o)
-        time.sleep(0.4)
+    except Exception as e:
+        bad("price:cnbc", e)
+        for pid, *_ in PRICES:
+            if pid in old: o = dict(old[pid]); o["stale"] = True; items.append(o)
+    try:
+        j = json.loads(get("https://www.nseindia.com/api/allIndices", headers={"Referer": "https://www.nseindia.com/"}))
+        q = {x.get("index"): x for x in j.get("data", [])}
+        for pid, name, idx in NSE:
+            x = q.get(idx)
+            if not x:
+                bad("price:" + pid, "not in NSE list"); continue
+            keep(pid, float(x["last"]), float(x["previousClose"]), "https://www.nseindia.com/market-data/live-market-indices", name, "")
+            ok("price:" + pid)
+    except Exception as e:
+        bad("price:nse", e)
+        for pid, *_ in NSE:
+            if pid in old: o = dict(old[pid]); o["stale"] = True; items.append(o)
     save("prices.json", {"updated": NOW.isoformat(), "items": items})
     return {i["id"]: i for i in items}
 
 
 # --------------------------------------------------------------------------- FRED (no key)
 def fred(series, n=40):
-    raw = get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}").decode()
+    raw = get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}", ua=BOT, timeout=30).decode()
     rows = list(csv.reader(io.StringIO(raw)))[1:]
     pts = [(r[0], float(r[1])) for r in rows if len(r) > 1 and r[1] not in (".", "")]
     return pts[-n:]
@@ -158,8 +172,12 @@ def item(iid, pts, unit, url, src, decimals=2):
             "date": pts[-1][0], "unit": unit, "hist": [p[1] for p in pts], "url": url, "src": src}
 
 
+PREV_DATA = {}
+
+
 def fetch_data():
     prev_pub = {d["id"]: d for d in load_prev("data.json").get("items", [])}
+    PREV_DATA.update(prev_pub)
     items = []
 
     def add(iid, fn):
@@ -206,25 +224,22 @@ def fetch_data():
 
 
 def fetch_eia_crude():
-    key = os.environ.get("EIA_API_KEY")
-    if key:
-        u = ("https://api.eia.gov/v2/petroleum/stoc/wstk/data/?api_key=" + key +
-             "&frequency=weekly&data[0]=value&facets[series][]=WCESTUS1&sort[0][column]=period&sort[0][direction]=desc&length=16")
-        rows = json.loads(get(u))["response"]["data"]
-        pts = sorted((r["period"], float(r["value"])) for r in rows)
-    else:
-        pts = None
-        for s in ("WCESTUS1", "WCRSTUS1"):
-            try:
-                pts = fred(s, 16); break
-            except Exception:
-                continue
-        if not pts:
-            raise RuntimeError("no free weekly crude series (add EIA_API_KEY secret)")
-    ch = [(d, round(v / 1000, 2)) for d, v in diff(pts)]  # thousand bbl -> million bbl
-    it = item("eia_crude", ch, "M bbl", "https://www.eia.gov/petroleum/supply/weekly/", "EIA", 2)
-    it["level"] = round(pts[-1][1] / 1000, 1)
-    return it
+    """US commercial crude stocks (excl. SPR) from the EIA Weekly Petroleum Status Report table 1."""
+    raw = get("https://ir.eia.gov/wpsr/table1.csv", ua=BOT).decode("utf-8", "ignore")
+    rows = list(csv.reader(io.StringIO(raw)))
+    head = rows[0]
+    row = next(r for r in rows if r and r[0].strip().startswith("Commercial (Excluding SPR)"))
+    cur, prev_lvl = float(row[1]), float(row[2])
+    wk = datetime.strptime(head[1].strip(), "%m/%d/%y").date().isoformat()
+    change = round(cur - prev_lvl, 2)  # million barrels
+    old = PREV_DATA.get("eia_crude", {})
+    hist = list(old.get("hist", []))
+    if old.get("date") != wk:
+        hist.append(change)
+    hist = hist[-14:] or [change]
+    return {"id": "eia_crude", "value": change, "prev": old.get("value") if old.get("date") != wk else old.get("prev"),
+            "date": wk, "unit": "M bbl", "hist": hist, "level": round(cur, 1),
+            "url": "https://www.eia.gov/petroleum/supply/weekly/", "src": "EIA"}
 
 
 def fetch_eia_gas():
@@ -235,7 +250,7 @@ def fetch_eia_gas():
         rows = json.loads(get(u))["response"]["data"]
         pts = sorted((r["period"], float(r["value"])) for r in rows)
     else:
-        j = json.loads(get("https://ir.eia.gov/ngs/wngsr.json"))
+        j = json.loads(get("https://ir.eia.gov/ngs/wngsr.json", ua=BOT).decode("utf-8-sig"))
         pts = []
         # tolerate several layouts of the public JSON
         series = j.get("series") or j.get("data") or j
@@ -292,7 +307,7 @@ def bls_dates():
     """NFP and CPI dates from the official BLS release calendar (ICS)."""
     out = {"nfp": [], "us_cpi": []}
     try:
-        txt = get("https://www.bls.gov/schedule/news_release/bls.ics", headers={"Accept": "text/calendar"}).decode("utf-8", "ignore")
+        txt = get("https://www.bls.gov/schedule/news_release/bls.ics", headers={"Accept": "text/calendar"}, ua=BOT, tries=1).decode("utf-8", "ignore")
         txt = re.sub(r"\r?\n[ \t]", "", txt)
         for ev in txt.split("BEGIN:VEVENT")[1:]:
             s = re.search(r"SUMMARY[^:]*:(.*)", ev); d = re.search(r"DTSTART[^:]*:(\d{8})T?(\d{4})?", ev)
@@ -333,11 +348,13 @@ def build_calendar(data):
         E("china_nbs_pmi", at(last_day(y, m), 9, 30, CN)); E("china_sp_pmi", at(nth_biz(y, m, 1), 9, 45, CN))
         E("india_cpi", at(date(y, m, 12), 16, 0, IST))
         if m in (2, 5, 8, 11): E("india_gdp", at(last_biz(y, m), 16, 0, IST))
-        if not bls["nfp"]:
+        if not bls["nfp"] and not MANUAL.get("us_nfp_dates"):
             fri = next(x for x in biz_days(y, m) if x.weekday() == 4)
             E("us_nfp", at(fri, 8, 30, NY), approx=True)
-    for x in bls["nfp"]: E("us_nfp", at(x, 8, 30, NY))
-    for x in bls["us_cpi"]: E("us_cpi", at(x, 8, 30, NY))
+    nfp = bls["nfp"] or [date.fromisoformat(x) for x in MANUAL.get("us_nfp_dates", [])]
+    cpi = bls["us_cpi"] or [date.fromisoformat(x) for x in MANUAL.get("us_cpi_dates", [])]
+    for x in nfp: E("us_nfp", at(x, 8, 30, NY))
+    for x in cpi: E("us_cpi", at(x, 8, 30, NY))
     for s in MANUAL["rbi_decisions"]: E("rbi_policy", at(date.fromisoformat(s), 10, 0, IST))
     for s in MANUAL["fomc_decisions"]: E("fomc", at(date.fromisoformat(s), 14, 0, NY))
     for x in MANUAL.get("extra_events", []): E(x["id"], datetime.fromisoformat(x["ts"]).astimezone(UTC), x.get("approx", False))

@@ -129,7 +129,7 @@ const DATA_INFO = {
   cot_silver: {ch: "gold", n: {en: "COT silver — net speculative", bn: "COT রুপা — Net স্পেকুলেটিভ"}, bars: 1}
 };
 
-const PRICE_CH = {brent: "crude", wti: "crude", natgas: "crude", gold: "gold", silver: "gold", copper: "metal", aluminium: "metal", usdinr: "fx", dxy: "fx", nifty: "macro", banknifty: "rbi", us10y: "bond"};
+const PRICE_CH = {brent: "crude", wti: "crude", natgas: "crude", gold: "gold", silver: "gold", copper: "metal", aluminium: "metal", usdinr: "fx", dxy: "fx", nifty: "macro", banknifty: "rbi", vix: "macro", us10y: "bond"};
 
 /* News: automatic "why it matters" + impact chips by keywords (first match wins, then chapter default) */
 const NEWS_RULES = [
