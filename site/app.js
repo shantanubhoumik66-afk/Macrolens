@@ -49,15 +49,16 @@ async function load() {
 /* ---------------- pieces ---------------- */
 const imp = n => `<span class="imp" aria-label="importance ${n} of 3">${[1, 2, 3].map(i => `<span class="${i <= n ? "on" : "off"}">●</span>`).join("")}</span>`;
 const chTag = c => CHAPTERS[c] ? `<button class="tag" data-ch="${c}">${CHAPTERS[c].ic} ${Ws(CHAPTERS[c].en, CHAPTERS[c].bn)}</button>` : "";
+let SPK = 0;
 function spark(a, bars, inv) {
   if (!a || a.length < 2) return "";
   const n = a.length;
-  if (bars) { const mn = Math.min(0, ...a), mx = Math.max(0, ...a), r = mx - mn || 1, z = 30 - (0 - mn) / r * 28;
-    return `<svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true">${a.map((v, i) => { const y = 30 - (v - mn) / r * 28, x = i * (120 / n) + 1.5;
-      const good = inv ? v < 0 : v > 0; return `<rect x="${x}" y="${Math.min(y, z)}" width="${Math.max(120 / n - 3, 2)}" height="${Math.max(1, Math.abs(z - y))}" rx="1.5" fill="${good ? "var(--up)" : "var(--dn)"}"/>`; }).join("")}</svg>`; }
-  const mn = Math.min(...a), mx = Math.max(...a), r = mx - mn || 1;
-  const pts = a.map((v, i) => `${(i / (n - 1)) * 116 + 2},${30 - (v - mn) / r * 26}`).join(" ");
-  return `<svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${a[n - 1] >= a[n - 2] ? "var(--up)" : "var(--dn)"}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+  if (bars) { const mn = Math.min(0, ...a), mx = Math.max(0, ...a), r = mx - mn || 1, z = 32 - (0 - mn) / r * 30;
+    return `<svg class="spark" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true">${a.map((v, i) => { const y = 32 - (v - mn) / r * 30, x = i * (120 / n) + 1.5;
+      const good = inv ? v < 0 : v > 0; return `<rect class="bar" style="animation-delay:${i * 60}ms" x="${x}" y="${Math.min(y, z)}" width="${Math.max(120 / n - 3, 2)}" height="${Math.max(1.2, Math.abs(z - y))}" rx="1.5" fill="${good ? "var(--up)" : "var(--dn)"}"/>`; }).join("")}</svg>`; }
+  const mn = Math.min(...a), mx = Math.max(...a), r = mx - mn || 1, id = "sg" + (SPK++);
+  const pts = a.map((v, i) => `${(i / (n - 1)) * 116 + 2},${30 - (v - mn) / r * 26}`).join(" "), c = a[n - 1] >= a[n - 2] ? "var(--up)" : "var(--dn)";
+  return `<svg class="spark" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".35"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs><polygon points="2,34 ${pts} 118,34" fill="url(#${id})"/><polyline class="ln" points="${pts}" fill="none" stroke="${c}" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>`;
 }
 function tkHTML(p) {
   const c = p.pct || 0, d = DEC[p.id] ?? 2;
@@ -102,12 +103,25 @@ const V = {
     const key = ["rbi_repo", "india_cpi", "us_nfp", "us_cpi", "eia_crude", "eia_gas", "cot_copper", "fed_funds"];
     const cards = key.map(id => D.data.find(d => d.id === id)).filter(Boolean);
     let h = "";
-    if (nx) { const k = EVENTS[nx.id];
-      h += `<h2>🎯 ${W("Prepare for the next big release", "পরের বড় রিলিজের প্রস্তুতি")}</h2><div class="card"><div class="ev-t">${fmtT(nx.ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(nx.ts)} IST ${k.ctry} · ${imp(k.imp)} <span class="badge soon">${until(nx.ts) || ""}</span></div><div class="ev-n">${w(k.n)}</div><div style="font-size:13px;margin:2px 0 6px">${nums(nx).replace("<br>", " · ")}</div><div class="why"><b>${Ws("Why it matters", "কেন গুরুত্বপূর্ণ")}:</b> ${w(k.why)} ${ext(k.u, Ws("Official", "অফিসিয়াল"))}</div>${scBox(nx)}</div>`; }
-    h += `<h2>⏰ ${W("Coming up", "আসছে")}<button class="more" data-go="cal">${Ws("Calendar →", "ক্যালেন্ডার →")}</button></h2><div class="next">${big.slice(1, 7).map(e => { const k = EVENTS[e.id];
-      return `<div class="card"><div class="ev-t">${fmtT(e.ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(e.ts)} ${k.ctry}</div><div class="ev-n">${w(k.n)}</div>${imp(k.imp)} <span class="cd">${until(e.ts) || ""}</span><div style="margin-top:5px">${chTag(k.ch)}</div></div>`; }).join("") || `<div class="empty">—</div>`}</div>`;
+    if (nx) { const k = EVENTS[nx.id], q = k.hi.i[0];
+      h += `<h2>🎯 ${W("Next big release", "পরের বড় রিলিজ")}</h2><div class="card herocard flip" id="hero"><div class="in"><div class="face"><div class="hero">
+        <div class="ring"><svg viewBox="0 0 120 120"><defs><linearGradient id="rg"><stop offset="0" stop-color="#00f0ff"/><stop offset="1" stop-color="#ff2bd6"/></linearGradient></defs><circle cx="60" cy="60" r="52" fill="none" stroke="rgba(0,240,255,.12)" stroke-width="9"/><circle id="arc" cx="60" cy="60" r="52" fill="none" stroke="url(#rg)" stroke-width="9" stroke-linecap="round" stroke-dasharray="327" stroke-dashoffset="327" style="transition:stroke-dashoffset 1s"/></svg><div class="t"><div><b id="cdn" data-ts="${nx.ts}">--:--</b><small>${Ws("until release", "রিলিজ বাকি")}</small></div></div></div>
+        <div><div class="ev-t">${fmtT(nx.ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(nx.ts)} IST ${k.ctry} · ${imp(k.imp)}</div><div class="ev-n">${w(k.n)}</div><div style="font-size:13px;margin:2px 0 6px">${nums(nx).replace("<br>", " · ")}</div>${chTag(k.ch)} ${ext(k.u, Ws("Official", "অফিসিয়াল"))}</div></div>
+        <div class="why" style="margin-top:10px"><b>${Ws("Why it matters", "কেন গুরুত্বপূর্ণ")}:</b> ${w(k.why)}</div>${scBox(nx, true)}
+        <div class="ev-t" style="text-align:center;margin-top:8px">🔄 ${Ws("Tap the card to practise", "অনুশীলনের জন্য কার্ডে ট্যাপ করুন")}</div></div>
+        <div class="face back"><div><div class="ev-t">🧠 ${Ws("PRACTICE", "অনুশীলন")}</div><div class="ev-n" style="font-size:16px">${Ws(`If ${k.n.en} comes in “${k.hi.en.toLowerCase()}”, what usually happens to ${q[0]}?`, `${k.n.bn} যদি “${k.hi.bn}” হয়, ${q[0]}-এর সাধারণত কী হয়?`)}</div><div class="sg" style="margin-top:10px"><button class="qbtn up" data-ans="${q[1] ? 1 : 0}" data-pick="1">▲ ${Ws("Rises", "বাড়ে")}</button><button class="qbtn dn" data-ans="${q[1] ? 0 : 1}" data-pick="0">▼ ${Ws("Falls", "কমে")}</button></div><div id="qres" class="ev-t" style="margin-top:10px;min-height:2.6em"></div></div></div></div></div>`; }
+    // market mood from real moves: equities up / VIX down / rupee firm = risk-on
+    const pc = id => (D.prices.find(p => p.id === id) || {}).pct || 0;
+    const score = (pc("nifty") + pc("banknifty")) / 2 - pc("vix") / 5 - pc("usdinr") / 2 + pc("copper") / 4 - pc("gold") / 6;
+    const ang = Math.max(-80, Math.min(80, score * 45)), mood = score > .3 ? W("Risk-on", "ঝুঁকি নেওয়ার মেজাজ") : score < -.3 ? W("Cautious — risk-off", "সতর্ক — ঝুঁকি এড়ানো") : W("Neutral", "নিরপেক্ষ");
+    const arrow = id => { const v = pc(id); return v > 0 ? "▲" : v < 0 ? "▼" : "•"; };
+    if (D.prices.length) h += `<div class="row2"><div><h2>🧭 ${W("Market mood", "বাজারের মেজাজ")}</h2><div class="card gauge"><svg viewBox="0 0 200 118"><defs><linearGradient id="gg"><stop offset="0" stop-color="#ff4d6d"/><stop offset=".5" stop-color="#ffd23f"/><stop offset="1" stop-color="#2dffa2"/></linearGradient></defs><path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="url(#gg)" stroke-width="14" stroke-linecap="round"/><g class="needle" id="needle" data-a="${ang}" style="transform:rotate(-80deg)"><line x1="100" y1="100" x2="100" y2="32" stroke="#e8f6ff" stroke-width="3.5" stroke-linecap="round"/><circle cx="100" cy="100" r="7" fill="#e8f6ff"/></g><text x="20" y="116" font-size="10" fill="#8593ab">RISK-OFF</text><text x="180" y="116" font-size="10" fill="#8593ab" text-anchor="end">RISK-ON</text></svg><div style="font-weight:800">${mood}</div><div class="ev-t">Nifty ${arrow("nifty")} · VIX ${arrow("vix")} · ${Ws("Rupee", "রুপি")} ${pc("usdinr") > 0 ? "▼" : "▲"} · Gold ${arrow("gold")}</div></div></div>
+      <div><h2>🔥 ${W("Heatmap", "হিটম্যাপ")}</h2><div class="card heat">${D.prices.map(p => { const c = p.pct || 0, a = Math.min(Math.abs(c) / 2, 1), col = c >= 0 ? "45,255,162" : "255,77,109";
+        return `<a class="hc" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener" style="background:rgba(${col},${.08 + a * .32});border:1px solid rgba(${col},.4)"><b>${esc(p.name)}</b><span>${c > 0 ? "+" : ""}${c.toFixed(2)}%</span></a>`; }).join("")}</div></div></div>`;
+    h += `<h2>⏰ ${W("Coming up", "আসছে")}<button class="more" data-go="cal">${Ws("Calendar →", "ক্যালেন্ডার →")}</button></h2><div class="card tl">${up.filter(e => EVENTS[e.id].imp >= 2).slice(nx ? 1 : 0, 9).map(e => { const k = EVENTS[e.id];
+      return `<div class="tli${k.imp === 3 ? " big" : ""}" data-go="cal"><span class="tm">${fmtT(e.ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(e.ts)} IST ${k.ctry} · <span class="cd">${until(e.ts) || ""}</span></span><b>${w(k.n)}</b></div>`; }).join("") || `<div class="empty">—</div>`}</div>`;
     h += `<h2>📈 ${W("Key numbers", "মূল সংখ্যা")}<button class="more" data-go="data">${Ws("All data →", "সব ডেটা →")}</button></h2><div class="grid">${cards.map(dataCard).join("")}</div>`;
-    h += `<h2>📰 ${W("Latest news", "সর্বশেষ খবর")}<button class="more" data-go="news">${Ws("All news →", "সব খবর →")}</button></h2>${D.news.slice(0, 5).map(newsCard).join("")}`;
+    h += `<h2>📰 ${W("News that moves your trades", "যে খবর ট্রেড নাড়ায়")}<button class="more" data-go="news">${Ws("All →", "সব →")}</button></h2><div class="ncar">${D.news.slice(0, 8).map(newsCard).join("")}</div>`;
     return h;
   },
   cal() {
@@ -157,16 +171,21 @@ function render() {
   document.getElementById("ttl").innerHTML = `MacroLens<small>${W("See the market clearly — news & data", "বাজারকে পরিষ্কার দেখুন — খবর ও ডেটা")}</small>`;
   document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", b.dataset.lang === S.lang));
   document.getElementById("upd").textContent = D.upd.prices ? `${Ws("Updated", "আপডেট")} ${ago(D.upd.prices)}` : "";
-  document.getElementById("ticker").innerHTML = D.prices.map(tkHTML).join("");
+  { const tk = D.prices.map(tkHTML).join(""); document.getElementById("ticker").innerHTML = tk + tk; }
   const open = [...document.querySelectorAll("details[open]")].map(d => [...d.parentNode.children].indexOf(d));
   document.getElementById("view").innerHTML = V[S.tab]();
   document.getElementById("nav").innerHTML = NAV.map(([k, l, ic]) => `<button data-go="${k}"${S.tab === k ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg>${ws(l)}</button>`).join("");
+  afterRender();
   const qi = document.getElementById("q");
   if (qi) qi.addEventListener("input", e => { S.q = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("q"); n.focus(); n.setSelectionRange(pos, pos); });
 }
 const go = (tab, filter = "all") => { S.tab = tab; S.filter = filter; render(); scrollTo(0, 0); try { history.replaceState(null, "", "#" + tab); } catch (e) {} };
 document.addEventListener("click", e => {
-  const t = e.target.closest("button"); if (!t) return;
+  const fl = e.target.closest(".flip");
+  const t = e.target.closest("button,.tli"); 
+  if (!t && fl && !e.target.closest("a")) { fl.classList.toggle("f"); return; }
+  if (!t) return;
+  if (t.dataset.pick != null) { e.stopPropagation(); const r = document.getElementById("qres"); r.innerHTML = t.dataset.ans === "1" ? `<span class="up">✓ ${Ws("Right!", "ঠিক!")}</span> ${Ws("Tap the card to flip back.", "ফিরতে কার্ডে ট্যাপ করুন।")}` : `<span class="dn">✗ ${Ws("Not quite — check the scenario box.", "হয়নি — সিনারিও বক্স দেখুন।")}</span>`; return; }
   if (t.dataset.lang) { S.lang = t.dataset.lang; store.set("ml-lang", S.lang); render(); return; }
   if (t.dataset.go) { go(t.dataset.go); return; }
   if (t.dataset.f) { S.filter = t.dataset.f; render(); return; }
@@ -174,7 +193,16 @@ document.addEventListener("click", e => {
   if (t.dataset.ch) { e.preventDefault(); go(S.tab === "today" || S.tab === "more" ? "news" : S.tab, t.dataset.ch); }
 });
 const h0 = location.hash.slice(1); if (V[h0]) S.tab = h0;
+function tick() {
+  const c = document.getElementById("clock"); if (c) c.textContent = new Intl.DateTimeFormat("en-GB", {timeZone: TZ, hour: "2-digit", minute: "2-digit"}).format(new Date()) + " IST";
+  const el = document.getElementById("cdn"); if (!el) return;
+  const left = Math.max(new Date(el.dataset.ts) - Date.now(), 0), d = Math.floor(left / 864e5), hh = Math.floor(left % 864e5 / 36e5), mm = Math.floor(left % 36e5 / 6e4), ss = Math.floor(left % 6e4 / 1e3);
+  el.textContent = !left ? Ws("NOW", "এখন") : d ? `${d}d ${hh}h` : `${hh}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
+  const arc = document.getElementById("arc"); if (arc) arc.style.strokeDashoffset = 327 * Math.min(left / (24 * 36e5), 1);
+}
+function afterRender() { const n = document.getElementById("needle"); if (n) requestAnimationFrame(() => requestAnimationFrame(() => { n.style.transform = `rotate(${n.dataset.a}deg)`; })); tick(); }
 render(); load();
-setInterval(() => { if (!document.hidden && !document.querySelector("details[open]") && !document.getElementById("q")) render(); }, 60000);   // refresh countdowns
+setInterval(tick, 1000);
+setInterval(() => { if (!document.hidden && !document.querySelector("details[open]") && !document.getElementById("q") && !document.querySelector(".flip.f")) render(); }, 60000);   // refresh countdowns
 setInterval(() => { if (!document.hidden) load(); }, 15 * 60000);  // pick up the hourly data
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
