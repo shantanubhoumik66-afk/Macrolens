@@ -342,7 +342,7 @@ def build_calendar(data):
         if wd == 4: E("rig_count", at(d, 13, 0, NY)); E("cot", at(d, 15, 30, NY))
         d += timedelta(days=1)
     months = sorted({(start.year, start.month), (end.year, end.month)} | {((start + timedelta(days=k)).year, (start + timedelta(days=k)).month) for k in range(0, 30)})
-    bls = bls_dates()
+    bls = {"nfp": [], "us_cpi": []}  # BLS blocks automated calendar downloads; official dates are in manual.json
     for y, m in months:
         E("ism_mfg", at(nth_biz(y, m, 1), 10, 0, NY)); E("ism_svc", at(nth_biz(y, m, 3), 10, 0, NY))
         E("india_pmi", at(nth_biz(y, m, 1), 10, 30, IST)); E("india_svc_pmi", at(nth_biz(y, m, 3), 10, 30, IST))
@@ -402,7 +402,6 @@ FEEDS = [  # publisher RSS feeds (work even when Google News is busy)
     ("Business Standard", "https://www.business-standard.com/rss/economy-102.rss"),
     ("Mining.com", "https://www.mining.com/feed/"),
     ("OilPrice", "https://oilprice.com/rss/main"),
-    ("FXStreet", "https://www.fxstreet.com/rss/news"),
 ]
 CLASSIFY = [  # first match decides the chapter; headlines that match nothing are dropped
     ("rbi", r"\bRBI\b|repo rate|reserve bank of india|monetary policy committee|\bMPC\b|india('s)? (retail )?inflation|india cpi|\bCRR\b|liquidity deficit"),
