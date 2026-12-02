@@ -324,9 +324,13 @@ def te_page(path):
         ref = f"{yr[-1]}-{MONTHS.index(months[0]) + 1:02d}"
     elif q:
         ref = f"{q.group(2)}-Q{['first', 'second', 'third', 'fourth'].index(q.group(1)) + 1}"
-    wk = re.search(r"week ending (" + "|".join(MONTHS) + r") (\d{1,2})(?:,? (20\d\d))?", sent)
-    if wk:
-        ref = f"{wk.group(3) or NOW.year}-{MONTHS.index(wk.group(1)) + 1:02d}-{int(wk.group(2)):02d}"
+    wk = re.search(r"(?:week ending |\bin )(" + "|".join(MONTHS) + r") (\d{1,2})\b(?:,? (20\d\d))?", sent)
+    if wk:  # weekly series: "in November 27" / "week ending November 27"
+        y = int(wk.group(3) or NOW.year)
+        d = date(y, MONTHS.index(wk.group(1)) + 1, int(wk.group(2)))
+        if not wk.group(3) and d > (NOW + timedelta(days=3)).date():
+            d = date(y - 1, d.month, d.day)
+        ref = d.isoformat()
     f = lambda x: float(x.replace(",", ""))
     return {"value": f(val.group(1)), "prev": f(prev.group(1)) if prev else None, "ref": ref, "text": sent[:220],
             "url": "https://tradingeconomics.com/" + path}
@@ -338,6 +342,8 @@ def fetch_te(prev_pub):
         try:
             r = te_page(path)
             old = prev_pub.get(iid, {})
+            if r["prev"] is None and iid in MANUAL.get("seed_prev", {}) and not old:
+                r["prev"] = MANUAL["seed_prev"][iid]
             if r["prev"] is None and old.get("date") != r["ref"]:
                 r["prev"] = old.get("value")
             elif r["prev"] is None:
@@ -515,6 +521,7 @@ def build_calendar(data):
         if not di:
             continue
         e["unit"] = di.get("unit", "")
+        e["src"], e["src_url"] = di.get("src", ""), di.get("url", "")
         if ts <= NOW and released_this_time(e["id"], ts, di):
             e["actual"], e["prev"] = di["value"], di.get("prev")
         elif ts <= NOW:

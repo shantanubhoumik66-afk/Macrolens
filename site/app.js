@@ -79,11 +79,12 @@ function nums(e) {
     act = `<b class="${cls}">${dv(id, e.actual, e.unit)}</b>`;
   } else if (e.act_txt) act = `<b>${esc(e.act_txt)}</b>`;
   else if (past) act = `<span class="pend">${Ws("updating…", "আপডেট হচ্ছে…")}</span>`;
-  return `${Ws("Prev", "আগের")} ${pv}${e.fc ? `<br>${Ws("Fcst", "প্রত্যাশা")} <b>${esc(e.fc)}</b>` : ""}<br>${Ws("Actual", "প্রকৃত")} ${act}`;
+  const k = EVENTS[e.id] || {}, su = e.src_url || k.u;
+  return `${Ws("Prev", "আগের")} ${pv}${e.fc ? `<br>${Ws("Fcst", "প্রত্যাশা")} <b>${esc(e.fc)}</b>` : ""}<br>${Ws("Actual", "প্রকৃত")} ${act}${su ? `<br><a class="ext srcl" href="${esc(safeUrl(su))}" target="_blank" rel="noopener">${Ws("Source", "সোর্স")}${e.src ? ": " + esc(e.src) : ""} ↗</a>` : ""}`;
 }
 function evRow(e) {
   const k = EVENTS[e.id], past = new Date(e.ts) < Date.now(), u = until(e.ts);
-  return `<details class="x evr${past && e.actual == null ? " past" : ""}"><summary class="evh"><div class="tm">${hm(e.ts)}<br>${k.ctry}</div><div class="mid"><b>${w(k.n)}</b><div style="margin-top:3px">${imp(k.imp)} ${chTag(k.ch)} ${u ? `<span class="badge soon">${u}</span>` : past ? `<span class="badge">${Ws("released", "প্রকাশিত")}</span>` : ""} <span class="tap">🔮 ${Ws("tap", "ট্যাপ")}</span>${e.approx ? ` <span class="badge">${Ws("date approx.", "আনুমানিক তারিখ")}</span>` : ""}</div></div><div class="nums">${nums(e)}</div></summary><div class="exp"><div class="why"><b>${Ws("Why it matters", "কেন গুরুত্বপূর্ণ")}:</b> ${w(k.why)}<div style="margin-top:5px">${ext(k.u, Ws("Official release page", "অফিসিয়াল রিলিজ পেজ"))}</div></div>${scBox(e)}</div></details>`;
+  return `<details class="x evr${past && e.actual == null ? " past" : ""}"><summary class="evh"><div class="tm">${hm(e.ts)}<br>${k.ctry}</div><div class="mid"><b>${w(k.n)}</b><div style="margin-top:3px">${imp(k.imp)} ${chTag(k.ch)} ${u ? `<span class="badge soon">${u}</span>` : past ? `<span class="badge">${Ws("released", "প্রকাশিত")}</span>` : ""} <span class="tap">🔮 ${Ws("tap", "ট্যাপ")}</span>${e.approx ? ` <span class="badge">${Ws("date approx.", "আনুমানিক তারিখ")}</span>` : ""}</div></div><div class="nums">${nums(e)}</div></summary><div class="exp"><div class="why"><b>${Ws("Why it matters", "কেন গুরুত্বপূর্ণ")}:</b> ${w(k.why)}<div style="margin-top:5px">${ext(k.u, Ws("Official release page", "অফিসিয়াল রিলিজ পেজ"))}${e.src_url && e.src_url !== k.u ? " · " + ext(e.src_url, Ws("Data source", "ডেটা সোর্স") + (e.src ? ": " + esc(e.src) : "")) : ""}</div></div>${scBox(e)}</div></details>`;
 }
 function newsInfo(n) {
   for (const r of NEWS_RULES) if (r.re.test(n.t)) return r;
