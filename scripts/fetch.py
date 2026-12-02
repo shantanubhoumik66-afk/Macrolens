@@ -381,62 +381,107 @@ def build_calendar(data):
 
 
 # --------------------------------------------------------------------------- news
-NEWS = [  # chapter, query
-    ("rbi", "RBI monetary policy repo rate"), ("rbi", "India inflation CPI RBI"),
-    ("macro", "US jobs report nonfarm payrolls"), ("macro", "US inflation CPI Federal Reserve"),
-    ("macro", "India GDP PMI economy"), ("bond", "India bond yields G-sec"), ("bond", "US Treasury yields"),
-    ("fx", "rupee dollar forex"), ("fx", "dollar index DXY"),
-    ("crude", "crude oil prices OPEC Brent"), ("crude", "EIA crude inventories"), ("crude", "natural gas prices Henry Hub LNG"),
-    ("metal", "copper prices LME"), ("metal", "aluminium zinc nickel prices"), ("metal", "China PMI stimulus metals demand"),
-    ("gold", "gold prices"), ("gold", "silver prices"),
+NEWS = [  # chapter, Google News query (several topics per query to stay polite)
+    ("rbi", "RBI repo rate OR RBI policy OR India CPI inflation"),
+    ("macro", "nonfarm payrolls OR US CPI OR Federal Reserve rates OR ISM PMI"),
+    ("bond", "India bond yields OR G-sec OR US Treasury yields"),
+    ("fx", "rupee dollar OR dollar index OR forex reserves India"),
+    ("crude", "crude oil OPEC OR Brent OR EIA inventories OR natural gas prices"),
+    ("metal", "copper prices OR LME aluminium OR zinc nickel OR China PMI metals"),
+    ("gold", "gold prices OR silver prices"),
 ]
+FEEDS = [  # publisher RSS feeds (work even when Google News is busy)
+    ("Economic Times", "https://economictimes.indiatimes.com/markets/commodities/rssfeeds/1808152121.cms"),
+    ("Economic Times", "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms"),
+    ("Economic Times", "https://economictimes.indiatimes.com/news/economy/rssfeeds/1373380680.cms"),
+    ("Moneycontrol", "https://www.moneycontrol.com/rss/marketreports.xml"),
+    ("Moneycontrol", "https://www.moneycontrol.com/rss/economy.xml"),
+    ("Mint", "https://www.livemint.com/rss/markets"),
+    ("Mint", "https://www.livemint.com/rss/economy"),
+    ("Business Standard", "https://www.business-standard.com/rss/markets-106.rss"),
+    ("Business Standard", "https://www.business-standard.com/rss/economy-102.rss"),
+    ("Mining.com", "https://www.mining.com/feed/"),
+    ("OilPrice", "https://oilprice.com/rss/main"),
+    ("FXStreet", "https://www.fxstreet.com/rss/news"),
+]
+CLASSIFY = [  # first match decides the chapter; headlines that match nothing are dropped
+    ("rbi", r"\bRBI\b|repo rate|reserve bank of india|monetary policy committee|\bMPC\b|india('s)? (retail )?inflation|india cpi|\bCRR\b|liquidity deficit"),
+    ("gold", r"\bgold\b|\bsilver\b|bullion"),
+    ("crude", r"crude|\boil\b|brent|\bWTI\b|opec|petrol|diesel|natural gas|\bLNG\b|henry hub|refiner"),
+    ("metal", r"copper|alumin|\bzinc\b|nickel|\blead\b|\bLME\b|\bSHFE\b|smelter|base metal|iron ore|steel|hindalco|vedanta|nalco|hindustan zinc|hindustan copper|5T"),
+    ("fx", r"rupee|\bINR\b|dollar index|\bDXY\b|forex|currenc|\byen\b|\beuro\b"),
+    ("bond", r"bond|yield|g-sec|gilt|treasur"),
+    ("macro", r"\bfed\b|federal reserve|fomc|powell|warsh|payroll|jobs report|unemployment|\bCPI\b|inflation|\bGDP\b|\bPMI\b|recession|economy|tariff|china (econom|stimulus|factory)"),
+]
+CLASSIFY = [(c, re.compile(p, re.I)) for c, p in CLASSIFY]
+
+
+def classify(title):
+    for c, rx in CLASSIFY:
+        if rx.search(title):
+            return c
+    return None
+
+
+def parse_rss(raw):
+    root = ET.fromstring(raw)
+    for it in root.iter("item"):
+        title = (it.findtext("title") or "").strip()
+        try:
+            ts = parsedate_to_datetime(it.findtext("pubDate")).astimezone(UTC).isoformat()
+        except Exception:
+            ts = NOW.isoformat()
+        yield title, (it.findtext("link") or "").strip(), (it.findtext("source") or "").strip(), ts
 
 
 def fetch_news():
     old = load_prev("news.json").get("items", [])
     seen, items = set(), []
+
+    def add(ch, title, link, src, ts, official=False):
+        key = re.sub(r"\W+", "", title.lower())[:70]
+        if not title or not link.startswith("http") or key in seen:
+            return
+        seen.add(key)
+        items.append({"ch": ch, "t": title, "u": link, "s": src, "ts": ts, **({"official": True} if official else {})})
+
+    for name, url in FEEDS:
+        try:
+            n = 0
+            for title, link, _, ts in parse_rss(get(url, timeout=20, tries=1)):
+                ch = classify(title)
+                if ch:
+                    add(ch, title, link, name, ts); n += 1
+            ok("news:" + name + " " + url.split("/")[2], f"{n} items")
+        except Exception as e:
+            bad("news:" + name + " " + url.split("/")[2], e)
     for ch, q in NEWS:
         try:
             url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": q + " when:2d", "hl": "en-IN", "gl": "IN", "ceid": "IN:en"})
-            root = ET.fromstring(get(url))
-            for it in root.iter("item"):
-                title = (it.findtext("title") or "").strip()
-                src = (it.findtext("source") or "").strip()
+            n = 0
+            for title, link, src, ts in parse_rss(get(url, tries=1)):
                 if src and title.endswith(" - " + src):
                     title = title[: -len(src) - 3]
-                key = re.sub(r"\W+", "", title.lower())[:70]
-                if not title or key in seen:
-                    continue
-                seen.add(key)
-                try:
-                    ts = parsedate_to_datetime(it.findtext("pubDate")).astimezone(UTC).isoformat()
-                except Exception:
-                    ts = NOW.isoformat()
-                items.append({"ch": ch, "t": title, "u": it.findtext("link"), "s": src or "News", "ts": ts})
-            ok("news:" + q)
+                add(classify(title) or ch, title, link, src or "News", ts); n += 1
+            ok("news:google " + ch, f"{n} items")
         except Exception as e:
-            bad("news:" + q, e)
-        time.sleep(0.6)
+            bad("news:google " + ch, e)
+        time.sleep(2)
     try:  # RBI's own press releases
-        root = ET.fromstring(get("https://www.rbi.org.in/pressreleases_rss.xml"))
         skip = re.compile(r"auction|t-bill|treasury bill|cut-off|vrr|vrrr|section 35a|section 56|penalty|imposes|cancels|licence|license|directions under|state government securities|money market operations", re.I)
-        for it in list(root.iter("item"))[:40]:
-            title = (it.findtext("title") or "").strip()
-            if skip.search(title):
-                continue
-            try:
-                ts = parsedate_to_datetime(it.findtext("pubDate")).astimezone(UTC).isoformat()
-            except Exception:
-                ts = NOW.isoformat()
-            items.append({"ch": "rbi", "t": title, "u": it.findtext("link"), "s": "RBI press release", "ts": ts, "official": True})
+        for title, link, _, ts in list(parse_rss(get("https://www.rbi.org.in/pressreleases_rss.xml")))[:40]:
+            if not skip.search(title):
+                add("rbi", title, link, "RBI press release", ts, official=True)
         ok("news:rbi-rss")
     except Exception as e:
         bad("news:rbi-rss", e)
-    if len(items) < 10:  # sources down: keep the last published list
-        items = old or items
-    items = [i for i in items if i["ts"] >= (NOW - timedelta(days=4)).isoformat()]
+    # keep good older items when sources are thin
+    if len(items) < 60:
+        for o in old:
+            add(o["ch"], o["t"], o["u"], o["s"], o["ts"], o.get("official", False))
+    items = [i for i in items if i["ts"] >= (NOW - timedelta(days=4)).isoformat() and i["ts"] <= (NOW + timedelta(hours=1)).isoformat()]
     items.sort(key=lambda i: i["ts"], reverse=True)
-    save("news.json", {"updated": NOW.isoformat(), "items": items[:220]})
+    save("news.json", {"updated": NOW.isoformat(), "items": items[:250]})
 
 
 if __name__ == "__main__":
