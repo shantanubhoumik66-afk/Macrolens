@@ -110,5 +110,8 @@
       "url": "https://www.mospi.gov.in/",
       "src": "MOSPI (CPI base 2024)"
     }
+  },
+  "seed_prev": {
+    "india_gdp": 7.8
   }
 }
