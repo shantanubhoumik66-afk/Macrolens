@@ -1,4 +1,4 @@
-const V = "macrolens-v8";
+const V = "macrolens-v9";
 const SHELL = ["./", "index.html", "app.js", "knowledge.js", "icon.svg", "manifest.webmanifest"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: "reload"})))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -10,3 +10,4 @@ self.addEventListener("fetch", e => {
     .then(r => { if (r.ok) { const c = r.clone(); caches.open(V).then(x => x.put(e.request, c)); } return r; })
     .catch(() => caches.match(e.request, {ignoreSearch: true})));
 });
+self.addEventListener("notificationclick", e => { e.notification.close(); e.waitUntil(self.clients.matchAll({type: "window"}).then(cs => { for (const c of cs) { if ("focus" in c) return c.focus(); } return self.clients.openWindow("./#cal"); })); });

@@ -97,7 +97,7 @@ function nums(e) {
 }
 function evRow(e) {
   const k = EVENTS[e.id], past = new Date(e.ts) < Date.now(), u = until(e.ts);
-  return `<details class="x evr${past && e.actual == null ? " past" : ""}"><summary class="evh"><div class="tm">${hm(e.ts)}<br>${k.ctry}</div><div class="mid"><b>${w(k.n)}</b><div style="margin-top:3px">${imp(k.imp)} ${chTag(k.ch)} ${u ? `<span class="badge soon">${u}</span>` : past ? `<span class="badge">${Ws("released", "প্রকাশিত")}</span>` : ""} <span class="tap">🔮 ${Ws("tap", "ট্যাপ")}</span>${e.approx ? ` <span class="badge">${Ws("date approx.", "আনুমানিক তারিখ")}</span>` : ""}</div></div><div class="nums">${nums(e)}</div></summary><div class="exp"><div class="why"><b>${Ws("Why it matters", "কেন গুরুত্বপূর্ণ")}:</b> ${w(k.why)}<div style="margin-top:5px">${ext(k.u, Ws("Official release page", "অফিসিয়াল রিলিজ পেজ"))}${e.src_url && e.src_url !== k.u ? " · " + ext(e.src_url, Ws("Data source", "ডেটা সোর্স") + (e.src ? ": " + esc(e.src) : "")) : ""}</div></div>${scBox(e)}</div></details>`;
+  return `<details class="x evr${past && e.actual == null ? " past" : ""}"><summary class="evh"><div class="tm">${hm(e.ts)}<br>${k.ctry}</div><div class="mid"><b>${w(k.n)}</b><div style="margin-top:3px">${imp(k.imp)} ${chTag(k.ch)} ${u ? `<span class="badge soon">${u}</span>` : past ? `<span class="badge">${Ws("released", "প্রকাশিত")}</span>` : ""} <span class="tap">🔮 ${Ws("tap", "ট্যাপ")}</span>${e.approx ? ` <span class="badge">${Ws("date approx.", "আনুমানিক তারিখ")}</span>` : ""}</div></div><div class="nums">${nums(e)}</div>${!past ? `<button class="bell${ALERTS[alKey(e)] ? " on" : ""}" data-bell="${esc(alKey(e))}" aria-label="Alert">${ALERTS[alKey(e)] ? (ALERTS[alKey(e)].mode === "rep3" ? "🔔×3" : "🔔") : "🔕"}</button>` : ""}</summary><div class="exp"><div class="why"><b>${Ws("Why it matters", "কেন গুরুত্বপূর্ণ")}:</b> ${w(k.why)}<div style="margin-top:5px">${ext(k.u, Ws("Official release page", "অফিসিয়াল রিলিজ পেজ"))}${e.src_url && e.src_url !== k.u ? " · " + ext(e.src_url, Ws("Data source", "ডেটা সোর্স") + (e.src ? ": " + esc(e.src) : "")) : ""}</div></div>${scBox(e)}</div></details>`;
 }
 function newsInfo(n) {
   for (const r of NEWS_RULES) if (r.re.test(n.t)) return r;
@@ -157,6 +157,73 @@ function decisionBadge(r, big) {
     wait: ["⏳ Waiting for EIA", "⏳ EIA-র অপেক্ষা", "wait"], nodata: ["— No data", "— ডেটা নেই", "none"]}[r.state];
   return `<span class="dec ${map[2]}${big ? " big" : ""}">${Ws(map[0], map[1])}</span>`;
 }
+
+
+/* ---------------- alerts (calendar bell) ----------------
+   once  : 5 minutes before the release
+   rep3  : 3 times — 5, 3 and 1 minute before                                   */
+const AL_OFF = {once: [5], rep3: [5, 3, 1]};
+let ALERTS = store.get("ml-alerts", {});
+let AUDIO = null;
+const alKey = e => e.id + "|" + e.ts;
+function saveAlerts() { store.set("ml-alerts", ALERTS); }
+function beep(times = 3) {
+  try { AUDIO = AUDIO || new (window.AudioContext || window.webkitAudioContext)(); if (AUDIO.state === "suspended") AUDIO.resume();
+    for (let i = 0; i < times; i++) { const o = AUDIO.createOscillator(), g = AUDIO.createGain(), t = AUDIO.currentTime + i * .45;
+      o.type = "sine"; o.frequency.setValueAtTime(i % 2 ? 660 : 880, t); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.35, t + .03); g.gain.exponentialRampToValueAtTime(.0001, t + .35);
+      o.connect(g).connect(AUDIO.destination); o.start(t); o.stop(t + .4); } } catch (e) {}
+}
+function toast(html, ms = 12000) {
+  let t = document.getElementById("toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "alert"); document.body.appendChild(t); }
+  t.innerHTML = html + `<button class="tx" aria-label="Close">✕</button>`; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), ms);
+}
+async function notify(title, body) {
+  try { if ("Notification" in window && Notification.permission === "granted") {
+      const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+      if (reg && reg.showNotification) await reg.showNotification(title, {body, icon: "icon-192.png", badge: "icon-192.png", tag: title, renotify: true, requireInteraction: true, vibrate: [300, 150, 300, 150, 300]});
+      else new Notification(title, {body, icon: "icon-192.png"}); } } catch (e) {}
+}
+function alertTick() {
+  const now = Date.now(); let changed = false;
+  for (const [k, v] of Object.entries(ALERTS)) {
+    const [id, ts] = k.split("|"), t = new Date(ts).getTime(), ev = EVENTS[id];
+    if (now > t + 60 * 60000) { delete ALERTS[k]; changed = true; continue; }
+    for (const off of AL_OFF[v.mode] || []) {
+      const at = t - off * 60000;
+      if (now >= at && now < t + 5 * 60000 && !(v.fired || []).includes(off)) {
+        (v.fired = v.fired || []).push(off); changed = true;
+        const name = ev ? ws(ev.n) : id, title = `⏰ ${name}`, body = Ws(`Release in ${off} min — ${hm(ts)} IST`, `${off} মিনিট পরে রিলিজ — ${hm(ts)} IST`);
+        notify(title, body); beep(3);
+        toast(`<b>${esc(title)}</b><br>${esc(body)}${v.mode === "rep3" ? ` · ${Ws("alert", "অ্যালার্ট")} ${v.fired.length}/3` : ""}`);
+      }
+    }
+  }
+  if (changed) saveAlerts();
+}
+function icsFor(e, mode) {
+  const ev = EVENTS[e.id], z = d => d.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, ""), st = new Date(e.ts), en = new Date(st.getTime() + 15 * 60000);
+  const alarms = (AL_OFF[mode] || [5]).map(m => `BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:${ev.n.en} in ${m} min\r\nTRIGGER:-PT${m}M\r\nEND:VALARM`).join("\r\n");
+  return `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//MacroLens//EN\r\nBEGIN:VEVENT\r\nUID:${e.id}-${z(st)}@macrolens\r\nDTSTAMP:${z(new Date())}\r\nDTSTART:${z(st)}\r\nDTEND:${z(en)}\r\nSUMMARY:${ev.n.en} (MacroLens)\r\nDESCRIPTION:${ev.why.en.replace(/[,;]/g, " ")}\\nOfficial: ${ev.u}\r\nURL:${location.origin + location.pathname}#cal\r\n${alarms}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+}
+function openBell(key) {
+  const [id, ts] = key.split("|"), ev = EVENTS[id], cur = (ALERTS[key] || {}).mode || "off";
+  const m = document.createElement("div"); m.className = "sheet"; m.innerHTML = `<div class="sheetbox" role="dialog" aria-label="Alert"><div class="ev-t">${fmtT(ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(ts)} IST</div><div class="ev-n">🔔 ${w(ev.n)}</div>
+    <div class="opts">${[["once", Ws("One time", "একবার"), Ws("5 min before", "৫ মিনিট আগে")], ["rep3", Ws("Repeat (3 times)", "রিপিট (৩ বার)"), Ws("5, 3 and 1 min before", "৫, ৩ ও ১ মিনিট আগে")], ["off", Ws("Off", "বন্ধ"), ""]].map(([k, l, s]) => `<button class="opt${cur === k ? " on" : ""}" data-almode="${k}" data-alkey="${esc(key)}"><b>${l}</b>${s ? `<small>${s}</small>` : ""}</button>`).join("")}</div>
+    <button class="opt cal" data-ics="${esc(key)}">📅 <b>${Ws("Also add to phone calendar", "ফোনের ক্যালেন্ডারেও যোগ করুন")}</b><small>${Ws("rings even when this app is closed", "অ্যাপ বন্ধ থাকলেও বাজবে")}</small></button>
+    <div class="ev-t" id="permnote" style="margin-top:8px"></div><button class="opt close" data-closesheet="1">${Ws("Done", "ঠিক আছে")}</button></div>`;
+  document.body.appendChild(m);
+  m.addEventListener("click", ev2 => { if (ev2.target === m) m.remove(); });
+  permNote();
+}
+function permNote() {
+  const n = document.getElementById("permnote"); if (!n) return;
+  const p = "Notification" in window ? Notification.permission : "unsupported";
+  n.innerHTML = p === "granted" ? "✓ " + Ws("Notifications allowed. Alerts ring while MacroLens is open (also in a background tab).", "নোটিফিকেশন চালু। MacroLens খোলা থাকলে (ব্যাকগ্রাউন্ডেও) অ্যালার্ট বাজবে।")
+    : p === "denied" ? "⚠ " + Ws("Notifications are blocked in your browser settings — you will still get the sound and banner while the app is open. Use the phone calendar option for closed-app alerts.", "ব্রাউজারে নোটিফিকেশন বন্ধ — অ্যাপ খোলা থাকলে শব্দ ও ব্যানার পাবেন। অ্যাপ বন্ধ অবস্থায় অ্যালার্টের জন্য ফোন ক্যালেন্ডার ব্যবহার করুন।")
+    : Ws("Your browser will ask to allow notifications.", "ব্রাউজার নোটিফিকেশনের অনুমতি চাইবে।");
+}
+setInterval(alertTick, 10000);
 
 /* ---------------- views ---------------- */
 const V = {
@@ -232,7 +299,9 @@ const V = {
     return h;
   },
   cal() {
-    let h = `<h2>🗓️ ${W("Release calendar (IST)", "রিলিজ ক্যালেন্ডার (IST)")}</h2>${chips()}<p style="font-size:12.5px;color:var(--mut);margin:2px 0">${W("Tap an event: why it matters + what moves if the number is higher or lower.", "ইভেন্টে ট্যাপ করুন: কেন গুরুত্বপূর্ণ + সংখ্যা বেশি বা কম হলে কী নড়বে।")}</p>`;
+    let h = `<h2>🗓️ ${W("Release calendar (IST)", "রিলিজ ক্যালেন্ডার (IST)")}</h2>${chips()}${(() => { const act = Object.entries(ALERTS).filter(([k]) => new Date(k.split("|")[1]) > Date.now() - 5 * 60000);
+      return act.length ? `<div class="card alist"><b>🔔 ${Ws("Your alerts", "আপনার অ্যালার্ট")}</b>${act.map(([k, v]) => { const [id, ts] = k.split("|"); return `<div class="arow"><span>${EVENTS[id] ? ws(EVENTS[id].n) : id}<small>${fmtT(ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(ts)} · ${v.mode === "rep3" ? Ws("3 times", "৩ বার") : Ws("one time", "একবার")}</small></span><button class="bell on" data-bell="${esc(k)}">✎</button></div>`; }).join("")}</div>` : `<div class="note" style="margin:6px 0">🔕 ${Ws("Tap the bell on any upcoming release to get an alert before it.", "যেকোনো আসন্ন রিলিজের ঘণ্টায় ট্যাপ করে আগে অ্যালার্ট নিন।")}</div>`; })()}
+    <p style="font-size:12.5px;color:var(--mut);margin:2px 0">${W("Tap an event: why it matters + what moves if the number is higher or lower.", "ইভেন্টে ট্যাপ করুন: কেন গুরুত্বপূর্ণ + সংখ্যা বেশি বা কম হলে কী নড়বে।")}</p>`;
     const today = dayKey(new Date().toISOString()), groups = {};
     F(D.cal.filter(e => new Date(e.ts) > Date.now() - 36 * 3600000), e => EVENTS[e.id].ch).forEach(e => (groups[dayKey(e.ts)] = groups[dayKey(e.ts)] || []).push(e));
     const keys = Object.keys(groups).sort();
@@ -298,6 +367,20 @@ function render() {
 }
 const go = (tab, filter = "all") => { S.tab = tab; S.filter = filter; render(); scrollTo(0, 0); try { history.replaceState(null, "", "#" + tab); } catch (e) {} };
 document.addEventListener("click", e => {
+  const bb = e.target.closest("[data-bell]");
+  if (bb) { e.preventDefault(); e.stopPropagation(); beep(0); openBell(bb.dataset.bell); return; }
+  const om = e.target.closest("[data-almode]");
+  if (om) { const k = om.dataset.alkey, md = om.dataset.almode;
+    if (md === "off") delete ALERTS[k]; else ALERTS[k] = {mode: md, fired: []};
+    saveAlerts(); document.querySelectorAll(".sheet .opt[data-almode]").forEach(x => x.classList.toggle("on", x === om));
+    if (md !== "off" && "Notification" in window && Notification.permission === "default") Notification.requestPermission().then(permNote);
+    toast(md === "off" ? Ws("Alert removed", "অ্যালার্ট বন্ধ") : Ws("✓ Alert set", "✓ অ্যালার্ট সেট হয়েছে"), 2500); return; }
+  const ic = e.target.closest("[data-ics]");
+  if (ic) { const k = ic.dataset.ics, [id, ts] = k.split("|"), mode = (ALERTS[k] || {}).mode || "once";
+    const url = URL.createObjectURL(new Blob([icsFor({id, ts}, mode)], {type: "text/calendar"})), l = document.createElement("a");
+    l.href = url; l.download = `macrolens-${id}-${ts.slice(0, 10)}.ics`; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
+  if (e.target.closest("[data-closesheet]")) { const s = document.querySelector(".sheet"); if (s) s.remove(); render(); return; }
+  if (e.target.closest(".toast .tx")) { document.getElementById("toast").classList.remove("show"); return; }
   const fl = e.target.closest(".flip");
   const t = e.target.closest("button,.tli"); 
   if (!t && fl && !e.target.closest("a")) { fl.classList.toggle("f"); return; }
@@ -323,6 +406,6 @@ render(); load(); checkVersion();
 setInterval(tick, 1000);
 setInterval(checkVersion, 10 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); checkVersion(); } });
-setInterval(() => { if (!document.hidden && !document.querySelector("details[open]") && !document.getElementById("q") && !document.querySelector(".flip.f") && S.tab !== "sig") render(); }, 60000);   // refresh countdowns
+setInterval(() => { if (!document.hidden && !document.querySelector("details[open]") && !document.getElementById("q") && !document.querySelector(".flip.f") && S.tab !== "sig" && !document.querySelector(".sheet")) render(); }, 60000);   // refresh countdowns
 setInterval(() => { if (!document.hidden) load(); }, 15 * 60000);  // pick up the hourly data
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", {updateViaCache: "none"}).then(r => r.update()).catch(() => {});
