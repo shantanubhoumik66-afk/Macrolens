@@ -327,7 +327,9 @@ const V = {
   more() {
     const src = D.status.sources || {}, names = Object.keys(src).sort(), good = names.filter(n => src[n].ok).length;
     return `<h2>📚 ${W("Your chapters", "আপনার অধ্যায়")}</h2>
- ${Object.entries(CHAPTERS).map(([k, c]) => `<div class="card chrow"><div class="ic">${c.ic}</div><div class="cn"><b>${ws(c)}</b><small>${D.data.filter(d => DATA_INFO[d.id] && DATA_INFO[d.id].ch === k).length} ${Ws("data", "ডেটা")} · ${D.news.filter(d => d.ch === k).length} ${Ws("news", "খবর")} · ${D.cal.filter(e => EVENTS[e.id].ch === k && new Date(e.ts) > Date.now()).length} ${Ws("events", "ইভেন্ট")}</small></div><button class="chip" data-f2="${k}">${Ws("News", "খবর")}</button></div>`).join("")}
+ ${Object.entries(CHAPTERS).map(([k, c]) => { const nd = D.data.filter(d => DATA_INFO[d.id] && DATA_INFO[d.id].ch === k).length + D.prices.filter(p => PRICE_CH[p.id] === k).length,
+      nn = D.news.filter(d => d.ch === k).length, ne = D.cal.filter(e => EVENTS[e.id] && EVENTS[e.id].ch === k && new Date(e.ts) > Date.now() - 36 * 3600000).length;
+    return `<div class="card chrow"><div class="ic">${c.ic}</div><div class="cn"><b>${ws(c)}</b><div class="chbtns"><button class="chip" data-f3="data|${k}">📊 ${nd} ${Ws("Data", "ডেটা")}</button><button class="chip" data-f3="news|${k}">📰 ${nn} ${Ws("News", "খবর")}</button><button class="chip" data-f3="cal|${k}">🗓️ ${ne} ${Ws("Events", "ইভেন্ট")}</button></div></div></div>`; }).join("")}
  <div class="note">➕ ${W("New chapter in your book? Tell Claude — its data, events and news keywords will be added here.", "বইয়ে নতুন অধ্যায়? Claude-কে বলুন — তার ডেটা, ইভেন্ট ও খবরের কীওয়ার্ড এখানে যোগ হবে।")}</div>
  <h2>📲 ${W("Install on your phone", "ফোনে ইনস্টল করুন")}</h2><div class="card" style="font-size:13.5px">${W("Android (Chrome): menu ⋮ → <b>Add to Home screen</b> / Install app.<br>iPhone (Safari): Share → <b>Add to Home Screen</b>.<br>Computer (Chrome/Edge): install icon in the address bar.", "Android (Chrome): মেনু ⋮ → <b>Add to Home screen</b> / Install app।<br>iPhone (Safari): Share → <b>Add to Home Screen</b>।<br>কম্পিউটার (Chrome/Edge): অ্যাড্রেস বারের ইনস্টল আইকন।")}</div>
  <h2>🔌 ${W("Data sources", "ডেটা সোর্স")} <span class="badge ${good === names.length ? "live" : "soon"}">${good}/${names.length} ${Ws("working", "চালু")}</span></h2>
@@ -404,6 +406,7 @@ document.addEventListener("click", e => {
   if (t.dataset.go) { go(t.dataset.go); return; }
   if (t.dataset.f) { go(S.tab, t.dataset.f); return; }
   if (t.dataset.f2) { go("news", t.dataset.f2); return; }
+  if (t.dataset.f3) { const [tab, ch] = t.dataset.f3.split("|"); go(tab, ch); return; }
   if (t.dataset.ch) { e.preventDefault(); go(S.tab === "today" || S.tab === "more" ? "news" : S.tab, t.dataset.ch); }
 });
 const h0 = location.hash.slice(1); if (V[h0]) S.tab = h0;
