@@ -261,8 +261,8 @@ def fetch_eia_crude():
         row = next(r for r in rows if r and r[0].strip().startswith("Commercial (Excluding SPR)"))
         d0 = datetime.strptime(rows[0][1].strip(), "%m/%d/%y").date()
         pts = [((d0 - timedelta(days=7)).isoformat(), float(row[2]) * 1000), (d0.isoformat(), float(row[1]) * 1000)]
-    ch = [(d, round(v / 1000, 2)) for d, v in diff(pts)]
-    it = item("eia_crude", ch, "M bbl", "https://www.eia.gov/petroleum/supply/weekly/", "EIA", 2)
+    ch = [(d, round(v / 1000, 3)) for d, v in diff(pts)]
+    it = item("eia_crude", ch, "M bbl", "https://www.eia.gov/petroleum/supply/weekly/", "EIA", 3)
     it["level"] = round(pts[-1][1] / 1000, 1)
     return it
 
@@ -332,8 +332,29 @@ def te_page(path):
             d = date(y - 1, d.month, d.day)
         ref = d.isoformat()
     f = lambda x: float(x.replace(",", ""))
-    return {"value": f(val.group(1)), "prev": f(prev.group(1)) if prev else None, "ref": ref, "text": sent[:220],
-            "url": "https://tradingeconomics.com/" + path}
+    out = {"value": f(val.group(1)), "prev": f(prev.group(1)) if prev else None, "ref": ref, "text": sent[:220],
+           "url": "https://tradingeconomics.com/" + path}
+    # exact figures from the page's release table (the summary line is rounded)
+    rows = [r for r in re.findall(r"<tr[^>]*>(.*?)</tr>", h, re.S) if 'id="actual"' in r]
+    def cell(row, name):
+        m2 = re.search(r'id="' + name + r'"[^>]*>(.*?)</td>', row, re.S)
+        return re.sub(r"<[^>]+>|&nbsp;", " ", m2.group(1)).strip() if m2 else ""
+    rel = [r for r in rows if cell(r, "actual")]
+    if rel:
+        last = rel[-1]
+        a_txt, p_txt = cell(last, "actual"), cell(last, "previous")
+        num = lambda t: float(re.sub(r"[^\d\.\-]", "", t)) if re.search(r"\d", t) else None
+        if num(a_txt) is not None and abs(num(a_txt) - out["value"]) <= max(0.06 * abs(out["value"]), 0.051):
+            out.update({"value": num(a_txt), "value_txt": a_txt})
+            if p_txt and num(p_txt) is not None:
+                out.update({"prev": num(p_txt), "prev_txt": p_txt})
+        idx = rows.index(last)
+        nxt = rows[idx + 1] if idx + 1 < len(rows) else None
+        if nxt:
+            fc = cell(nxt, "consensus") or cell(nxt, "forecast")
+            if fc:
+                out["fc_next"] = fc
+    return out
 
 
 def fetch_te(prev_pub):
@@ -356,7 +377,8 @@ def fetch_te(prev_pub):
             hist = hist[-14:] or [r["value"]]
             unit = {"api_crude": "M bbl", "india_gdp": "%", "india_cpi_te": "%"}.get(iid, "")
             out[iid] = {"id": iid, "value": r["value"], "prev": r["prev"], "date": r["ref"] or "", "unit": unit, "hist": hist,
-                        "url": r["url"], "src": "Trading Economics", "note": r["text"]}
+                        "url": r["url"], "src": "Trading Economics", "note": r["text"],
+                        **{k: r[k] for k in ("value_txt", "prev_txt", "fc_next") if r.get(k)}}
             ok("data:" + iid, r["ref"] or "")
         except Exception as e:
             bad("data:" + iid, e)
@@ -524,10 +546,15 @@ def build_calendar(data):
         e["src"], e["src_url"] = di.get("src", ""), di.get("url", "")
         if ts <= NOW and released_this_time(e["id"], ts, di):
             e["actual"], e["prev"] = di["value"], di.get("prev")
+            if di.get("value_txt"): e["act_exact"] = di["value_txt"]
+            if di.get("prev_txt"): e["prev_exact"] = di["prev_txt"]
         elif ts <= NOW:
             e["prev"] = di["value"]; e["pending"] = True   # released, our source not updated yet
         else:
             e["prev"] = di["value"]
+            if di.get("value_txt"): e["prev_exact"] = di["value_txt"]
+            if di.get("fc_next") and not e.get("fc") and not any(x is not e and x["id"] == e["id"] and NOW < datetime.fromisoformat(x["ts"]) < ts for x in ev):
+                e["fc"] = di["fc_next"]
     ev.sort(key=lambda e: e["ts"])
     save("calendar.json", {"updated": NOW.isoformat(), "events": ev})
 

@@ -29,6 +29,8 @@ jobs:
           LIVE_URL: https://shantanubhoumik66-afk.github.io/Macrolens
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
         run: python scripts/fetch.py
+      - name: App version (lets open apps offer "Update")
+        run: echo "{\"v\":\"$(git rev-parse --short HEAD)\",\"built\":\"$(date -u +%FT%TZ)\"}" > site/version.json
       - name: Keep the hourly schedule alive (monthly heartbeat commit)
         if: github.event_name == 'schedule'
         run: |
