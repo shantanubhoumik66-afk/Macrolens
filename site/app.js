@@ -43,7 +43,7 @@ async function checkVersion() {
 }
 async function updateNow(btn) {
   if (btn) { btn.classList.add("spin"); btn.disabled = true; }
-  try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (e) {}
+  try { if (navigator.serviceWorker) for (const reg of await navigator.serviceWorker.getRegistrations()) await reg.unregister(); } catch (e) {}
   try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) {}
   location.replace(location.pathname + "?u=" + Date.now() + location.hash);
 }
@@ -325,4 +325,4 @@ setInterval(checkVersion, 10 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); checkVersion(); } });
 setInterval(() => { if (!document.hidden && !document.querySelector("details[open]") && !document.getElementById("q") && !document.querySelector(".flip.f") && S.tab !== "sig") render(); }, 60000);   // refresh countdowns
 setInterval(() => { if (!document.hidden) load(); }, 15 * 60000);  // pick up the hourly data
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", {updateViaCache: "none"}).then(r => r.update()).catch(() => {});
