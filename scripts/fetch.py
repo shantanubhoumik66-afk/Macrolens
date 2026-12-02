@@ -342,7 +342,7 @@ def fetch_te(prev_pub):
         try:
             r = te_page(path)
             old = prev_pub.get(iid, {})
-            if r["prev"] is None and iid in MANUAL.get("seed_prev", {}) and not old:
+            if r["prev"] is None and iid in MANUAL.get("seed_prev", {}) and not old.get("prev"):
                 r["prev"] = MANUAL["seed_prev"][iid]
             if r["prev"] is None and old.get("date") != r["ref"]:
                 r["prev"] = old.get("value")
