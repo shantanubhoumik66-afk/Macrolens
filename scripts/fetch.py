@@ -392,8 +392,9 @@ def fetch_te(prev_pub):
             out[iid] = {"id": iid, "value": r["value"], "prev": r["prev"], "date": r["ref"] or "", "unit": unit, "hist": hist,
                         "url": r["url"], "src": "Trading Economics", "note": r["text"],
                         **{k: r[k] for k in ("value_txt", "prev_txt", "fc_next", "rows") if r.get(k)}}
-            if old.get("rows") and r.get("rows"):  # keep a longer history than the page shows
-                keep = {x["d"]: x for x in old["rows"]}; keep.update({x["d"]: x for x in r["rows"]})
+            if r.get("rows"):  # keep a longer history than the page shows
+                keep = {x["d"]: x for x in (MANUAL.get("api_rows_seed", []) if iid == "api_crude" else [])}
+                keep.update({x["d"]: x for x in old.get("rows", [])}); keep.update({x["d"]: x for x in r["rows"]})
                 out[iid]["rows"] = [keep[k] for k in sorted(keep)][-26:]
             ok("data:" + iid, r["ref"] or "")
         except Exception as e:
