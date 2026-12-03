@@ -291,9 +291,90 @@ function ecoFresh(k, freq) {  // how old the latest period is
   const age = (now.getFullYear() - y) * 12 + now.getMonth() + 1 - m, lim = freq === "q" ? 7 : 4;
   return age > lim ? ` <span class="stale">⚠ ${Ws("older data", "পুরোনো ডেটা")} (${age} ${Ws("months", "মাস")})</span>` : ` <span class="fresh">✓ ${Ws("current", "সাম্প্রতিক")}</span>`;
 }
+
+/* ---------------- overall economy composite + compare ---------------- */
+ECO.view = "country"; ECO.cm = "lvl"; ECO.span = "5"; ECO.sel = ["IN", "US", "CN", "JP"];
+const ECO_COL = {IN: "#00f0ff", US: "#ff4dd8", CN: "#ffd166", JP: "#2dffa2"};
+const COMP_PARTS = [  // key, weight (from the study guide's scorecard), how a reading becomes "better for the economy"
+  ["gdp", 30, {en: "GDP growth", bn: "GDP বৃদ্ধি"}, (v) => v], ["cpi", 20, {en: "inflation near target", bn: "লক্ষ্যের কাছে মুদ্রাস্ফীতি"}, (v, t) => -Math.abs(v - t)],
+  ["unemp", 15, {en: "low unemployment", bn: "কম বেকারত্ব"}, v => -v], ["exp", 15, {en: "export growth", bn: "রপ্তানি বৃদ্ধি"}, v => v],
+  ["ip", 10, {en: "industrial production", bn: "শিল্প উৎপাদন"}, v => v], ["pmi", 10, {en: "PMI", bn: "PMI"}, v => v - 50]];
+const CM = {lvl: {en: "Level (100 = average)", bn: "স্তর (১০০ = গড়)"}, mom: {en: "MoM change", bn: "মাসিক পরিবর্তন (MoM)"}, qoq: {en: "QoQ change", bn: "ত্রৈমাসিক পরিবর্তন (QoQ)"}, yoy: {en: "YoY change", bn: "বার্ষিক পরিবর্তন (YoY)"}};
+const SPANS = {"3": {en: "3 years", bn: "৩ বছর"}, "5": {en: "5 years", bn: "৫ বছর"}, all: {en: "Since 2016", bn: "২০১৬ থেকে"}};
+const _cache = {};
+function ecoComposite(c) {
+  const key = c + (D.eco && D.eco.updated); if (_cache[key]) return _cache[key];
+  const C = D.eco.countries[c], tgt = ECO_CTRY[c].tgt, z = [], used = [];
+  for (const [k, w, name, tf] of COMP_PARTS) {
+    let raw = ecoSeries(C, k); if (!raw.length) continue;
+    if (k === "gdp") raw = raw.flatMap(([p, v]) => { const y = p.slice(0, 4), q = +p.slice(-1); return [1, 2, 3].map(i => [`${y}-${String((q - 1) * 3 + i).padStart(2, "0")}`, v]); });
+    const m = new Map(raw.filter(([p]) => p >= "2016").map(([p, v]) => [p, tf(v, tgt)]));
+    if (m.size < 24) continue;  // too little history to judge what is normal
+    const vs = [...m].filter(([p]) => p < "2020" || p > "2021-12").map(x => x[1]), mu = vs.reduce((s, x) => s + x, 0) / vs.length, sd = Math.sqrt(vs.reduce((s, x) => s + (x - mu) ** 2, 0) / vs.length) || 1;
+    z.push({w, m: new Map([...m].map(([p, v]) => [p, Math.max(-3, Math.min(3, (v - mu) / sd))])), last: [...m.keys()].pop()}); used.push(name);
+  }
+  const months = [...new Set(z.flatMap(x => [...x.m.keys()]))].sort(), out = [];
+  for (const p of months) {
+    let sw = 0, s = 0;
+    for (const x of z) { let v = x.m.get(p); if (v == null && p > x.last && p <= _ym(x.last, 3)) v = x.m.get(x.last);  // carry the latest reading up to 3 months
+      if (v != null) { sw += x.w; s += x.w * v; } }
+    if (sw >= 40) out.push([p, +(100 + 10 * s / sw).toFixed(2)]);
+  }
+  const sm = out.map(([p], i) => { const w = out.slice(Math.max(0, i - 2), i + 1); return [p, +(w.reduce((s, x) => s + x[1], 0) / w.length).toFixed(2)]; });  // 3-month average to show the trend, not the noise
+  return (_cache[key] = {pts: sm, used});
+}
+function _ym(k, n) { const y = +k.slice(0, 4), m = +k.slice(5, 7) - 1 + n; return `${y + Math.floor(m / 12)}-${String(((m % 12) + 12) % 12 + 1).padStart(2, "0")}`; }
+function compView(pts, mode, span) {  // -> [{k, l, v}]
+  let a = pts;
+  if (mode === "qoq") { const g = new Map(); for (const [p, v] of a) { const q = p.slice(0, 4) + "-Q" + (Math.floor((+p.slice(5, 7) - 1) / 3) + 1); (g.get(q) || g.set(q, []).get(q)).push(v); }
+    const qs = [...g].map(([q, v]) => [q, v.reduce((s, x) => s + x, 0) / v.length]); a = qs.slice(1).map(([q, v], i) => [q, +(v - qs[i][1]).toFixed(2)]); }
+  else if (mode === "mom") a = a.slice(1).map(([p, v], i) => [p, +(v - a[i][1]).toFixed(2)]);
+  else if (mode === "yoy") { const d = new Map(a); a = a.filter(([p]) => d.has(_ym(p, -12))).map(([p, v]) => [p, +(v - d.get(_ym(p, -12))).toFixed(2)]); }
+  const from = span === "all" ? "2016" : String(yNow() - +span) + "-" + String(new Date().getMonth() + 1).padStart(2, "0");
+  return a.filter(([p]) => p >= from).map(([k, v]) => ({k, v, l: k.includes("Q") ? k.slice(5) + " " + k.slice(2, 4) : MON3[+k.slice(5, 7) - 1] + " " + k.slice(2, 4)}));
+}
+function multiChart(series, unitTxt, zeroLine) {
+  const keys = [...new Set(series.flatMap(s => s.pts.map(p => p.k)))].sort();
+  if (keys.length < 2) return `<div class="empty">${Ws("Not enough data.", "যথেষ্ট ডেটা নেই।")}</div>`;
+  const W0 = 360, H0 = 210, L = 34, Rm = 10, T = 14, B = 26, all = series.flatMap(s => s.pts.map(p => p.v));
+  let lo = Math.min(...all, zeroLine ?? Infinity), hi = Math.max(...all, zeroLine ?? -Infinity); const pad = (hi - lo) * .08 || 1; lo -= pad; hi += pad;
+  const X = i => L + i * (W0 - L - Rm) / (keys.length - 1), Y = v => T + (hi - v) / (hi - lo) * (H0 - T - B), ix = new Map(keys.map((k, i) => [k, i]));
+  const ticks = [hi - pad, (hi + lo) / 2, lo + pad].map(v => `<text x="${L - 4}" y="${Y(v) + 3}" class="fl" text-anchor="end">${num(v, 1)}</text><line x1="${L}" x2="${W0 - Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="2 4"/>`).join("");
+  const ref = zeroLine != null ? `<line x1="${L}" x2="${W0 - Rm}" y1="${Y(zeroLine)}" y2="${Y(zeroLine)}" stroke="#5b6680"/>` : "";
+  const every = Math.ceil(keys.length / 6), lab = keys.map((k, i) => i % every === (keys.length - 1) % every ? `<text x="${X(i)}" y="${H0 - 8}" class="fl" text-anchor="middle">${esc(k.includes("Q") ? k.slice(5) + " " + k.slice(2, 4) : MON3[+k.slice(5, 7) - 1] + " " + k.slice(2, 4))}</text>` : "").join("");
+  const lines = series.map(s => `<polyline fill="none" stroke="${s.col}" stroke-width="2.2" stroke-linejoin="round" points="${s.pts.map(p => X(ix.get(p.k)) + "," + Y(p.v)).join(" ")}" style="filter:drop-shadow(0 0 3px ${s.col})"/>` +
+    s.pts.map(p => `<circle cx="${X(ix.get(p.k))}" cy="${Y(p.v)}" r="5" fill="transparent"><title>${esc(s.name)} · ${esc(p.l)}: ${num(p.v, 2)}</title></circle>`).join("") +
+    (s.pts.length ? `<circle cx="${X(ix.get(s.pts[s.pts.length - 1].k))}" cy="${Y(s.pts[s.pts.length - 1].v)}" r="3.5" fill="${s.col}"/>` : "")).join("");
+  return `<svg viewBox="0 0 ${W0} ${H0}" class="fchart eco multi" role="img" aria-label="${esc(unitTxt)}">${ticks}${ref}${lines}${lab}</svg>
+  <div class="elegend">${series.map(s => `<span><i style="background:${s.col}"></i>${esc(s.name)} <b>${s.pts.length ? num(s.pts[s.pts.length - 1].v, 2) : "—"}</b> <small class="ev-t">${s.pts.length ? esc(s.pts[s.pts.length - 1].l) : ""}</small></span>`).join("")}</div>`;
+}
+function compControls() {
+  return `<div class="erow etool"><label class="esel">${Ws("Show", "দেখুন")} <select id="ecoCm">${Object.entries(CM).map(([k, v]) => `<option value="${k}" ${ECO.cm === k ? "selected" : ""}>${ws(v)}</option>`).join("")}</select></label>
+  <label class="esel">${Ws("Period", "সময়")} <select id="ecoSpan">${Object.entries(SPANS).map(([k, v]) => `<option value="${k}" ${ECO.span === k ? "selected" : ""}>${ws(v)}</option>`).join("")}</select></label></div>`;
+}
+const compHow = used => `<p class="ev-t" style="margin:6px 0 0">${W(`<b>How it's built:</b> each indicator is compared with its own normal level since 2016, then combined with your study guide's weights (GDP 30, inflation 20, jobs 15, exports 15, industry 10, PMI 10). Shown as a 3-month average. Above 100 = stronger than usual, below 100 = weaker. Uses: ${used.map(u => u.en).join(", ")}. Indicators with under 2 years of history are left out until enough data builds up. MacroLens's own study index, not an official figure.`,
+  `<b>কীভাবে তৈরি:</b> প্রতিটি সূচককে ২০১৬ থেকে তার নিজের স্বাভাবিক স্তরের সাথে তুলনা করে, আপনার স্টাডি গাইডের ওজনে (GDP ৩০, মুদ্রাস্ফীতি ২০, চাকরি ১৫, রপ্তানি ১৫, শিল্প ১০, PMI ১০) মেলানো হয়েছে। ৩ মাসের গড় হিসেবে দেখানো। ১০০-র উপরে = স্বাভাবিকের চেয়ে শক্তিশালী, নিচে = দুর্বল। ব্যবহৃত: ${used.map(u => u.bn).join(", ")}। ২ বছরের কম ইতিহাস থাকা সূচক পর্যাপ্ত ডেটা না হওয়া পর্যন্ত বাদ। এটি MacroLens-এর নিজস্ব পড়ার সূচক, সরকারি নয়।`)}</p>`;
+function overallCard(c) {
+  const cp = ecoComposite(c), pts = compView(cp.pts, ECO.cm, ECO.span), I = ECO_CTRY[c];
+  return `<div class="card"><div class="sh">🌡 ${Ws("Overall economy index", "সামগ্রিক অর্থনীতি সূচক")} — ${I.f} ${ws(I)} <small class="ev-t">${ws(CM[ECO.cm])}</small></div>${compControls()}
+  ${multiChart([{name: ws(I), col: ECO_COL[c], pts}], "overall", ECO.cm === "lvl" ? 100 : 0)}${compHow(cp.used)}</div>`;
+}
+function compareView() {
+  const sel = ECO.sel.length ? ECO.sel : ["IN"];
+  const series = sel.map(c => ({name: ECO_CTRY[c].f + " " + ws(ECO_CTRY[c]), col: ECO_COL[c], pts: compView(ecoComposite(c).pts, ECO.cm, ECO.span)}));
+  const rank = sel.map(c => { const p = ecoComposite(c).pts; return [c, p.length ? p[p.length - 1][1] : null, p.length > 12 ? p[p.length - 1][1] - p[p.length - 13][1] : null]; }).sort((a, b) => (b[1] ?? -1e9) - (a[1] ?? -1e9));
+  return `<div class="card"><div class="sh">⚖️ ${Ws("Compare overall economy", "সামগ্রিক অর্থনীতি তুলনা")}</div>
+  <div class="chips">${Object.entries(ECO_CTRY).map(([k, x]) => `<button class="chip" aria-pressed="${ECO.sel.includes(k)}" data-eco-sel="${k}"><i class="dot" style="background:${ECO_COL[k]}"></i>${x.f} ${ws(x)}</button>`).join("")}</div>
+  ${compControls()}${multiChart(series, "compare", ECO.cm === "lvl" ? 100 : 0)}
+  <table class="hist" style="margin-top:10px"><thead><tr><th>#</th><th></th><th>${Ws("Index now", "এখন সূচক")}</th><th>${Ws("vs a year ago", "এক বছর আগের তুলনায়")}</th><th>${Ws("Reading", "মানে")}</th></tr></thead><tbody>${rank.map(([c, v, d], i) => `<tr><td>${i + 1}</td><td>${ECO_CTRY[c].f} ${ws(ECO_CTRY[c])}</td><td><b>${v == null ? "—" : num(v, 1)}</b></td><td class="${d > 0 ? "up" : d < 0 ? "dn" : ""}">${d == null ? "—" : (d > 0 ? "+" : "") + num(d, 1)}</td><td>${v == null ? "—" : v >= 103 ? Ws("strong", "শক্তিশালী") : v >= 100 ? Ws("above normal", "স্বাভাবিকের উপরে") : v >= 97 ? Ws("below normal", "স্বাভাবিকের নিচে") : Ws("weak", "দুর্বল")}${d == null ? "" : d > .5 ? Ws(", improving", ", উন্নতি হচ্ছে") : d < -.5 ? Ws(", weakening", ", দুর্বল হচ্ছে") : Ws(", steady", ", স্থির")}</td></tr>`).join("")}</tbody></table>
+  ${compHow(ecoComposite(sel[0]).used)}<p class="ev-t">${Ws("Each country is measured against its own history, so the lines show who is doing better or worse than their usual — not who is bigger.", "প্রতিটি দেশকে তার নিজের ইতিহাসের সাথে মাপা হয়, তাই লাইনগুলো দেখায় কে নিজের স্বাভাবিকের চেয়ে ভালো বা খারাপ করছে — কে বড় তা নয়।")}</p></div>`;
+}
+
 function ecoView() {
   const E = D.eco;
   if (!E) return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2><div class="empty">${Ws("Economic data is loading for the first time…", "প্রথমবার অর্থনৈতিক ডেটা লোড হচ্ছে…")}</div>`;
+  const tabs = `<div class="chips etabs"><button class="chip" aria-pressed="${ECO.view === "country"}" data-eco-v="country">🏳️ ${Ws("Country", "দেশ")}</button><button class="chip" aria-pressed="${ECO.view === "compare"}" data-eco-v="compare">⚖️ ${Ws("Compare", "তুলনা")}</button></div>`;
+  if (ECO.view === "compare") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${compareView()}`;
   const c = ECO.c, C = E.countries[c], I = ECO_CTRY[c], an = ecoAnalysis(c, C), ph = an.phase && PHASES[an.phase];
   const kp = (key, name, u, d = 2) => { const l = ecoLast(C, key); if (!l) return ""; const pv = l.s.length > 1 ? l.s[l.s.length - 2][1] : null, dv = pv == null ? 0 : l.v - pv;
     const url = ecoLinks(c, key)[0][1];
@@ -307,7 +388,7 @@ function ecoView() {
   const yrs = [yNow() - 2, yNow() - 1, yNow(), yNow() + 1];
   const atab = `<table class="hist"><thead><tr><th></th>${yrs.map(y => `<th>${y}${y >= yNow() ? "<small class='ev-t'>F</small>" : ""}</th>`).join("")}</tr></thead><tbody>${ECO_A.map(([k, n, u]) => { const m = Object.fromEntries(C.a[k] || []);
     return `<tr><td><a class="tlink" href="https://www.imf.org/external/datamapper/${k}@WEO/${ECO_ISO[c]}" target="_blank" rel="noopener">${ws(n)} ↗</a> <small class="ev-t">${u}</small></td>${yrs.map(y => `<td>${m[y] == null ? "—" : k === "NGDPDPC" ? Math.round(m[y]).toLocaleString("en-IN") : num(m[y], 1)}</td>`).join("")}</tr>`; }).join("")}</tbody></table>`;
-  return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>
+  return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}
   <div class="chips">${Object.entries(ECO_CTRY).map(([k, x]) => `<button class="chip" aria-pressed="${k === c}" data-eco-c="${k}">${x.f} ${ws(x)}</button>`).join("")}</div>
   <div class="card esum"><div class="erow"><div><div class="sh">${I.f} ${Ws("Current situation", "বর্তমান অবস্থা")} — ${ws(I)}</div>${ph ? `<span class="fst ${ph.c === "up" ? "back" : ""} ph-${ph.c}">${ws(ph)}</span> <small class="ev-t">${ws(ph.t)}</small>` : ""}</div>
   ${an.score != null ? `<div class="egauge" style="--v:${an.score}" title="${Ws("Illustrative score", "উদাহরণমূলক স্কোর")}"><b>${an.score}</b><small>/100</small></div>` : ""}</div>
@@ -315,6 +396,7 @@ function ecoView() {
   <div class="ekpis">${kp("gdp", Ws("GDP growth", "GDP বৃদ্ধি"), "%", 1)}${kp("cpi", Ws("Inflation", "মুদ্রাস্ফীতি"), "%")}${kp("rate", Ws("Policy rate", "পলিসি রেট"), "%")}${kp("unemp", Ws("Unemployment", "বেকারত্ব"), "%", 1)}${kp("y10", Ws("10Y yield", "১০Y ইল্ড"), "%")}${kp("exp", Ws("Exports", "রপ্তানি"), "%", 1)}${kp("pmi", Ws("Mfg PMI", "PMI"), "", 1)}${kp("ip", Ws("Industry", "শিল্প"), "%", 1)}</div>
   <p class="ev-t" style="margin:8px 0 0">${Ws("The score (0–100) is an illustrative mix of growth vs trend, inflation vs target, jobs, exports and the budget, weighted as in your study guide. It is not an official index. For study, not investment advice.", "স্কোর (০–১০০) হলো আপনার স্টাডি গাইডের ওজন অনুযায়ী বৃদ্ধি বনাম প্রবণতা, মুদ্রাস্ফীতি বনাম লক্ষ্য, চাকরি, রপ্তানি ও বাজেটের একটি উদাহরণমূলক মিশ্রণ। এটি সরকারি সূচক নয়। পড়াশোনার জন্য, বিনিয়োগ পরামর্শ নয়।")}</p></div>
   <div class="erow etool"><div class="sh" style="margin:0">📈 ${Ws("Trends", "প্রবণতা")}</div><label class="esel">${Ws("View", "দেখুন")} <select id="ecoP">${Object.entries(PERIODS).map(([k, v]) => `<option value="${k}" ${ECO.p === k ? "selected" : ""}>${ws(v)}</option>`).join("")}</select></label></div>
+  ${overallCard(c)}
   <div class="egrid">${charts}</div>
   <div class="card" style="overflow-x:auto"><div class="sh">🏛 ${Ws("Yearly picture (IMF World Economic Outlook)", "বার্ষিক ছবি (IMF ওয়ার্ল্ড ইকোনমিক আউটলুক)")}</div>${atab}<div class="upd">${Ws("F = IMF estimate or forecast.", "F = IMF-এর অনুমান বা পূর্বাভাস।")} ${ext("https://www.imf.org/external/datamapper/", "IMF DataMapper")}</div></div>
   <div class="card" style="overflow-x:auto"><div class="sh">🌍 ${Ws("Four countries side by side", "চার দেশ পাশাপাশি")}</div><table class="hist ecmp"><thead><tr><th></th><th>GDP</th><th>${Ws("Inflation", "মুদ্রাস্ফীতি")}</th><th>${Ws("Policy rate", "পলিসি রেট")}</th><th>${Ws("Real rate", "প্রকৃত রেট")}</th><th>${Ws("Score", "স্কোর")}</th></tr></thead><tbody>${cmp}</tbody></table></div>
@@ -661,6 +743,8 @@ function render() {
     out.innerHTML = `${decisionBadge(r, true)}<div class="steps">${r.steps.map(([ok, t]) => `<div class="${ok ? "okk" : "nok"}">${ok ? "✓" : "✗"} ${t}</div>`).join("")}</div>`; };
   ["cA", "cAp", "cE", "cEp", "cC"].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener("input", calc); }); calc();
   const ep = document.getElementById("ecoP"); if (ep) ep.onchange = e => { ECO.p = e.target.value; render(); };
+  const ecm = document.getElementById("ecoCm"); if (ecm) ecm.onchange = e => { ECO.cm = e.target.value; render(); };
+  const esp = document.getElementById("ecoSpan"); if (esp) esp.onchange = e => { ECO.span = e.target.value; render(); };
   const fq = document.getElementById("fq");
   if (fq) fq.addEventListener("input", e => { FS.q = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("fq"); n.focus(); n.setSelectionRange(pos, pos); });
   const qi = document.getElementById("q");
@@ -711,7 +795,9 @@ document.addEventListener("click", e => {
     const csv = "\ufeff" + rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
     const u = URL.createObjectURL(new Blob([csv], {type: "text/csv"})), l = document.createElement("a"); l.href = u; l.download = "macrolens-signal-records.csv"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return; }
   if (t.dataset.fs) { const [k, v] = t.dataset.fs.split("|"); FS[k] = v; render(); return; }
-  if (t.dataset.ecoC) { ECO.c = t.dataset.ecoC; render(); return; }
+  if (t.dataset.ecoC) { ECO.c = t.dataset.ecoC; ECO.view = "country"; render(); return; }
+  if (t.dataset.ecoV) { ECO.view = t.dataset.ecoV; render(); return; }
+  if (t.dataset.ecoSel) { const k = t.dataset.ecoSel; ECO.sel = ECO.sel.includes(k) ? ECO.sel.filter(x => x !== k) : [...ECO.sel, k]; if (!ECO.sel.length) ECO.sel = [k]; render(); return; }
   if (t.dataset.futre) { reloadFut(true); return; }
   if (t.dataset.fliq) { FS.liq = !FS.liq; render(); return; }
   if (t.dataset.fsort) { const k = t.dataset.fsort; if (FS.sort === k) FS.dir *= -1; else { FS.sort = k; FS.dir = k === "s" ? 1 : 1; } render(); return; }

@@ -985,7 +985,7 @@ def fetch_economy():
         age = (NOW - datetime.fromisoformat(prev["updated"])).total_seconds() / 3600 if prev.get("updated") else 99
     except Exception:
         age = 99
-    if prev and (FAST or age < 6) and prev.get("v") == 2:
+    if prev and (FAST or age < 0.9) and prev.get("v") == 2:
         save("economy.json", prev); return
     E = {"updated": NOW.isoformat(), "v": 2, "countries": {}}
     old = prev.get("countries", {})
