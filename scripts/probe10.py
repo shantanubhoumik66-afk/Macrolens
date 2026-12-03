@@ -1,18 +1,21 @@
-import urllib.request,re,csv,io
+import urllib.request,json
 UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-BOT="Mozilla/5.0 (compatible; MacroLensBot/1.0; +https://github.com/shantanubhoumik66-afk/Macrolens)"
-def g(u,ua=UA): return urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":ua}),timeout=30).read().decode("utf-8","ignore")
-for p in ["india/exports-by-category","india/exports-by-country","india/imports-by-category","india/imports-by-country","india/balance-of-trade","india/current-account","india/foreign-exchange-reserves","india/imports"]:
+def g(u): return urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":UA}),timeout=90).read()
+for fl in ["BOP","IRFCL"]:
     try:
-        h=g("https://tradingeconomics.com/"+p); m=re.search(r'<meta id="metaDesc" name="description" content="([^"]+)"',h)
-        print("P",p,len(h),"|",(m.group(1)[:260] if m else ""))
+        d=json.loads(g(f"https://api.imf.org/external/sdmx/3.0/structure/dataflow/IMF.STA/{fl}/+?references=datastructure"))
+        ds=d["data"]["dataStructures"][0]["dataStructureComponents"]["dimensionList"]["dimensions"]
+        print("DIMS",fl,[x["id"] for x in ds])
+    except Exception as e: print("SFAIL",fl,e)
+for fl,key in [("BOP","IND.*.*.*.Q"),("BOP","IND.*.*.*.*"),("IRFCL","IND.*.*.*.M"),("IRFCL","IND.*.*.*")]:
+    try:
+        d=json.loads(g(f"https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.STA/{fl}/+/{key}?c%5BTIME_PERIOD%5D=ge:2026-01&dimensionAtObservation=TIME_PERIOD&attributes=none&measures=all"))["data"]
+        st=d["structures"][0]["dimensions"]["series"]; ser=d["dataSets"][0]["series"]
+        print("OK",fl,key,len(ser))
         n=0
-        for r in re.findall(r"<tr[^>]*>(.*?)</tr>",h,re.S):
-            t=re.sub(r"\s+"," ",re.sub(r"<[^>]+>|&nbsp;"," ",r)).strip()
-            if t and n<14: print("   R",t[:150]); n+=1
-    except Exception as e: print("PF",p,e)
-for s in ["XTIMVA01INM667S","TRESEGINM052N","INDBCAGDPBP6"]:
-    try:
-        r=list(csv.reader(io.StringIO(g(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={s}",BOT))))[1:]; r=[x for x in r if x[1] not in (".","")]
-        print("F",s,len(r),r[-2:])
-    except Exception as e: print("FF",s,e)
+        for k,v in ser.items():
+            ids=[st[i]["values"][int(x)]["id"] for i,x in enumerate(k.split(":"))]
+            nm=[st[i]["values"][int(x)].get("name","") for i,x in enumerate(k.split(":"))]
+            obs=list(v["observations"].values())[-1:]
+            if any(t in " ".join(ids) for t in ["CA","CAB","RA","TOTAL","RAFA","IRFCLDT1"]) and n<25: print("  S",ids,[x[:40] for x in nm[1:]],obs); n+=1
+    except Exception as e: print("FAIL",fl,key,str(e)[:150])
