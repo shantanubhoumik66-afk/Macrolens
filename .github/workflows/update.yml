@@ -9,6 +9,7 @@ on:
     - cron: "*/5 14-16 * * 3"      # EIA crude (Wed ~8-9 pm IST)
     - cron: "*/5 14-16 * * 4"      # EIA natural gas (Thu ~8-9 pm IST)
     - cron: "*/5 12-14 * * 4,5"    # US jobless claims / NFP (6-7 pm IST)
+    - cron: "*/5 3-18 * * 1-5"     # futures prices every 5 min in market hours (NSE 9:15-3:30, MCX till 11:30 pm IST)
   workflow_dispatch:
 
 permissions:
@@ -33,6 +34,7 @@ jobs:
           LIVE_URL: https://shantanubhoumik66-afk.github.io/Macrolens
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
           FAST: ${{ github.event_name == 'schedule' && github.event.schedule != '7 * * * *' && '1' || '0' }}
+          FUT_ONLY: ${{ github.event.schedule == '*/5 3-18 * * 1-5' && '1' || '0' }}
         run: python scripts/fetch.py
       - name: App version (lets open apps offer "Update")
         run: |

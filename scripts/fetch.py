@@ -740,11 +740,74 @@ def _nse_rows(prev):
     raise RuntimeError("no NSE F&O file in the last 9 days")
 
 
+FUT_ONLY = os.environ.get("FUT_ONLY") == "1"
+TV_IDX = {"NIFTY": "NIFTY", "BANKNIFTY": "BANKNIFTY", "FINNIFTY": "CNXFINANCE", "MIDCPNIFTY": "NIFTY_MID_SELECT", "NIFTYNXT50": "NIFTYJR"}
+
+
+def _tv(sym):
+    return sym.replace("&", "_").replace("-", "_")
+
+
+def _mkt_open(kind):
+    t = NOW.astimezone(IST)
+    if t.weekday() >= 5: return False
+    m = t.hour * 60 + t.minute
+    return 9 * 60 + 15 <= m <= 15 * 60 + 40 if kind == "nse" else 9 * 60 <= m <= 23 * 60 + 59
+
+
+def _live_futures(F, nse_only=False):
+    """Refresh prices during market hours from TradingView's public scanner (NSE delayed 15 min, MCX real-time)."""
+    nse, mcx = _mkt_open("nse"), _mkt_open("mcx") and not nse_only
+    if not (nse or mcx): return
+    want, tick = [], []
+    for x in F.get("items", []):
+        if x["t"] == "com" and not mcx: continue
+        if x["t"] != "com" and not nse: continue
+        ex = "MCX" if x["t"] == "com" else "NSE"
+        base = x["s"] if ex == "MCX" else _tv(x["s"])
+        spot = None if ex == "MCX" else f"NSE:{TV_IDX.get(x['s'], base)}"
+        cs = [f"{ex}:{base}{MON[int(c['x'][5:7]) - 1]}{c['x'][:4]}" for c in x["c"]]
+        want.append((x, spot, cs)); tick += ([spot] if spot else []) + cs
+    if not tick: return
+    try:
+        body = json.dumps({"symbols": {"tickers": tick, "query": {"types": []}}, "columns": ["close", "update_mode", "open_interest", "volume"]}).encode()
+        req = urllib.request.Request("https://scanner.tradingview.com/global/scan", data=body, headers={"User-Agent": UA, "Content-Type": "application/json", "Origin": "https://www.tradingview.com", "Referer": "https://www.tradingview.com/"})
+        got = {r["s"]: r["d"] for r in json.loads(urllib.request.urlopen(req, timeout=30).read())["data"]}
+    except Exception as e:
+        bad("futures:live", e); return
+    today, n = NOW.astimezone(IST).date(), 0
+    for x, spot, cs in want:
+        hit = False
+        if spot and got.get(spot) and got[spot][0]:
+            x["spot"] = got[spot][0]; hit = True
+        for c, t in zip(x["c"], cs):
+            d = got.get(t)
+            if d and d[0]:
+                c["p"] = d[0]; hit = True
+                if d[2]: c["oi"] = int(d[2])
+                if d[3] is not None: c["v"] = int(d[3])
+                c["tv"] = t
+        if not hit: continue
+        n += 1
+        x["lt"] = NOW.isoformat(); x["lm"] = (got.get(cs[0]) or got.get(spot) or [0, ""])[1]
+        cs_ = x["c"]; x["dte"] = max(1, (date.fromisoformat(cs_[0]["x"]) - today).days)
+        nx = (cs_[1]["p"] - cs_[0]["p"]) / cs_[0]["p"] * 100 if len(cs_) > 1 else None
+        if x["t"] == "com":
+            x["b"] = x["cv"] = round(nx, 3) if nx is not None else x["b"]
+            if x.get("spot"): x["sb"] = round((cs_[0]["p"] - x["spot"]) / x["spot"] * 100, 3)
+        else:
+            b = (cs_[0]["p"] - x["spot"]) / x["spot"] * 100
+            x["b"], x["ann"], x["cv"] = round(b, 3), round(b * 365 / x["dte"], 2), None if nx is None else round(nx, 3)
+        x["st"] = _status(x["b"])
+    F["live_ts"] = NOW.isoformat(); F["live_nse"] = nse; F["live_mcx"] = _mkt_open("mcx")
+    ok("futures:live", f"{n} instruments refreshed")
+
+
 def fetch_futures():
     prev = load_prev("futures.json")
     old = {x["s"]: x for x in prev.get("items", [])}
-    if FAST and prev:
-        save("futures.json", prev); return
+    if (FAST or FUT_ONLY) and prev:
+        _live_futures(prev); save("futures.json", prev); return
     out = {"updated": NOW.isoformat(), "nse_date": prev.get("nse_date"), "mcx_ts": prev.get("mcx_ts"), "items": []}
     keep = lambda t: [x for x in prev.get("items", []) if x["t"] in t]
     # ---- NSE stock + index futures
@@ -839,6 +902,7 @@ def fetch_futures():
         out["mcx_ts"] = NOW.isoformat(); ok("futures:mcx", f"{n} commodities")
     except Exception as e:
         bad("futures:mcx", e); out["items"] += keep(("com",))
+    _live_futures(out, nse_only=True)
     save("futures.json", out)
 
 
@@ -1007,6 +1071,15 @@ def fetch_economy():
 
 
 if __name__ == "__main__":
+    if FUT_ONLY:  # 5-minute market-hours run: refresh futures prices only, republish everything else as it is
+        keep = {fn: load_prev(fn) for fn in ("prices.json", "data.json", "calendar.json", "news.json", "economy.json", "status.json")}
+        if all(keep.values()):
+            for fn, v in keep.items():
+                if fn != "status.json": save(fn, v)
+            fetch_futures()
+            st = keep["status.json"]; st.setdefault("sources", {}).update(STATUS); save("status.json", st)
+            print("done: futures live refresh"); sys.exit(0)
+        FUT_ONLY = False
     prices = fetch_prices()
     data = fetch_data()
     build_calendar(data)
