@@ -1,10 +1,10 @@
-import urllib.request,re
-UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-for c in ["india","china"]:
-    h=urllib.request.urlopen(urllib.request.Request(f"https://tradingeconomics.com/{c}/indicators",headers={"User-Agent":UA}),timeout=25).read().decode("utf-8","ignore")
-    print("LEN",c,len(h))
-    rows=re.findall(r"<tr[^>]*>(.*?)</tr>",h,re.S)
-    for r in rows[:400]:
-        href=re.search(r'href="([^"]+)"',r)
-        t=re.sub(r"<[^>]+>|&nbsp;"," ",r); t=re.sub(r"\s+"," ",t).strip()
-        if any(k in t for k in ["GDP Annual","Inflation Rate","Core Inflation","Interest Rate","Unemployment Rate","Industrial Production","Government Bond","Currency","Exports","Manufacturing PMI","Business Confidence","Retail Sales"]): print("R",c,href.group(1) if href else "",'|',t[:150])
+import sys,json,gzip,base64,os;sys.path.insert(0,"scripts")
+os.environ["LIVE_URL"]="https://shantanubhoumik66-afk.github.io/Macrolens"
+import fetch
+fetch.load_prev=lambda fn: {}  # force a fresh build
+fetch.fetch_economy(); print("STATUS",{k:v for k,v in fetch.STATUS.items()})
+d=json.load(open("site/data/economy.json"))
+for c,x in d["countries"].items():
+    print("TE",c,{k:sorted(v.items())[-2:] for k,v in x.get("te",{}).items()})
+    print("G",c,x["q"].get("gdp",[])[-3:],x["src"].get("gdp"))
+print("B64",base64.b64encode(gzip.compress(json.dumps(d).encode())).decode())

@@ -1067,6 +1067,57 @@ def fetch_economy():
         for c, (iso, _) in ECO_C.items():
             for k, v in d.get(iso, {}).items(): put(c, "a", k, v, "IMF World Economic Outlook")
     step("IMF WEO", weo)
+
+    TE_SLUG = {"IN": "india", "US": "united-states", "CN": "china", "JP": "japan"}
+    TE_KEYS = {"GDP Annual Growth Rate": ("gdp", "q"), "Inflation Rate": ("cpi", "m"), "Core Inflation Rate": ("core", "m"), "Interest Rate": ("rate", "m"),
+               "Unemployment Rate": ("unemp", "m"), "Industrial Production": ("ip", "m"), "Exports YoY": ("exp", "m"), "Currency": ("fx", "m"),
+               "Government Bond 10Y": ("y10", "m"), "Manufacturing PMI": ("pmi", "m")}
+
+    def te_period(ref, f):
+        m = re.match(r"([A-Z][a-z]{2})/(\d{2})$", ref or "")
+        if not m: return None
+        y, mo = 2000 + int(m.group(2)), [x[:3] for x in MONTHS].index(m.group(1)) + 1
+        return f"{y}-Q{(mo - 1) // 3 + 1}" if f == "q" else f"{y}-{mo:02d}"
+
+    def te_prev(p):
+        if "Q" in p:
+            y, q = int(p[:4]), int(p[-1]) - 1
+            return f"{y - 1}-Q4" if q == 0 else f"{y}-Q{q}"
+        return _ym_add(p, -1)
+
+    def te():
+        fails = []
+        for c, slug in TE_SLUG.items():
+            C = E["countries"][c]
+            store = old.get(c, {}).get("te", {})  # every value ever read from Trading Economics, kept between runs
+            try:
+                h = get(f"https://tradingeconomics.com/{slug}/indicators", timeout=30).decode("utf-8", "ignore")
+            except Exception as e:
+                h = ""; fails.append(f"{slug}: {e}")
+            seen = set()
+            for r in re.findall(r"<tr[^>]*>(.*?)</tr>", h, re.S):
+                cells = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>|&nbsp;", " ", x)).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
+                if len(cells) < 4 or cells[0] not in TE_KEYS or cells[0] in seen: continue
+                key, f = TE_KEYS[cells[0]]
+                if key == "fx" and c == "US": continue  # TE shows the DXY; the app charts the broad dollar index
+                per = te_period(cells[-1], f)
+                try: last, prv = fnum(cells[1]), fnum(cells[2])
+                except Exception: continue
+                if per is None or last is None: continue
+                seen.add(cells[0]); d = store.setdefault(key, {})
+                d[per] = last
+                if prv is not None: d[te_prev(per)] = prv
+            for key, d in store.items():
+                f = "q" if key == "gdp" else "m"
+                ser = dict(map(tuple, C[f].get(key, [])))
+                ser.update(d)
+                C[f][key] = [[k, v] for k, v in sorted(ser.items())]
+                base = C["src"].get(key, "")
+                C["src"][key] = "Trading Economics (latest releases)" + (" · earlier history: " + base.split(" · ")[0] if base and not base.startswith("Trading") else "")
+            C["te"] = store
+            time.sleep(1)
+        if fails: raise RuntimeError("; ".join(fails))
+    step("Trading Economics", te)
     save("economy.json", E)
 
 
