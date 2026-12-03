@@ -153,6 +153,7 @@ const ECO_IND = [  // key, freq, chart type, name, unit, how to aggregate (avg |
   ["ip", "m", "bar", {en: "Industrial production", bn: "শিল্প উৎপাদন"}, "% YoY", "avg"],
   ["exp", "m", "bar", {en: "Merchandise exports", bn: "পণ্য রপ্তানি"}, "% YoY", "avg"],
   ["y10", "m", "line", {en: "10-year bond yield", bn: "১০ বছরের বন্ড ইল্ড"}, "%", "avg"],
+  ["pmi", "m", "line", {en: "Manufacturing PMI", bn: "ম্যানুফ্যাকচারিং PMI"}, "index (50 = no change)", "avg"],
   ["fx", "m", "line", {en: "Currency", bn: "মুদ্রা"}, "", "avg"]];
 const ECO_A = [["NGDP_RPCH", {en: "GDP growth", bn: "GDP বৃদ্ধি"}, "%"], ["PCPIPCH", {en: "Inflation", bn: "মুদ্রাস্ফীতি"}, "%"], ["LUR", {en: "Unemployment", bn: "বেকারত্ব"}, "%"],
   ["GGXCNL_NGDP", {en: "Govt. fiscal balance", bn: "সরকারি রাজকোষ ব্যালান্স"}, "% of GDP"], ["GGXWDG_NGDP", {en: "Govt. debt", bn: "সরকারি ঋণ"}, "% of GDP"],
@@ -271,9 +272,12 @@ const OFFICIAL = {
   JP: {gdp: "https://www.esri.cao.go.jp/en/sna/menu.html", cpi: "https://www.stat.go.jp/english/data/cpi/", unemp: "https://www.stat.go.jp/english/data/roudou/", rate: "https://www.boj.or.jp/en/mopo/mpmdeci/index.htm",
     y10: "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/", fx: "https://www.federalreserve.gov/releases/h10/current/", exp: "https://www.customs.go.jp/toukei/info/index_e.htm"}};
 const ECO_ISO = {IN: "IND", US: "USA", CN: "CHN", JP: "JPN"};
-function ecoLinks(c, key) {  // [[label, url]] — first is the dataset the app reads, second the official publisher
-  if (key === "real") return [...ecoLinks(c, "rate").slice(0, 1), ...ecoLinks(c, "cpi").slice(0, 1)];
-  const L = [], f = (FRED_ID[c] || {})[key];
+const TE_SLUG = {IN: "india", US: "united-states", CN: "china", JP: "japan"};
+const TE_PAGE = {gdp: "gdp-growth-annual", cpi: "inflation-cpi", core: "core-inflation-rate", rate: "interest-rate", unemp: "unemployment-rate", ip: "industrial-production",
+  exp: "exports", fx: "currency", y10: "government-bond-yield", pmi: "manufacturing-pmi"};
+function ecoLinks(c, key) {  // [[label, url]] — Trading Economics first, then the dataset used for older history, then the official publisher
+  if (key === "real") return [["Trading Economics", `https://tradingeconomics.com/${TE_SLUG[c]}/interest-rate`], ["TE inflation", `https://tradingeconomics.com/${TE_SLUG[c]}/inflation-cpi`]];
+  const L = [["Trading Economics", `https://tradingeconomics.com/${TE_SLUG[c]}/${TE_PAGE[key]}`]], f = (FRED_ID[c] || {})[key];
   if (f) L.push(["FRED " + f, "https://fred.stlouisfed.org/series/" + f]);
   else if (key === "cpi") L.push(["IMF CPI", "https://data.imf.org/en/datasets/IMF.STA:CPI"]);
   else if (key === "rate") L.push(["BIS policy rates", "https://data.bis.org/topics/CBPOL"]);
@@ -292,7 +296,7 @@ function ecoView() {
   if (!E) return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2><div class="empty">${Ws("Economic data is loading for the first time…", "প্রথমবার অর্থনৈতিক ডেটা লোড হচ্ছে…")}</div>`;
   const c = ECO.c, C = E.countries[c], I = ECO_CTRY[c], an = ecoAnalysis(c, C), ph = an.phase && PHASES[an.phase];
   const kp = (key, name, u, d = 2) => { const l = ecoLast(C, key); if (!l) return ""; const pv = l.s.length > 1 ? l.s[l.s.length - 2][1] : null, dv = pv == null ? 0 : l.v - pv;
-    const lk = ecoLinks(c, key), url = (lk[1] || lk[0] || [])[1];
+    const url = ecoLinks(c, key)[0][1];
     return `<a class="ekpi" href="${esc(url || "#")}" target="_blank" rel="noopener"><small>${name} ↗</small><b>${num(l.v, d)}${u}</b><span class="${dv > 0 ? "up" : dv < 0 ? "dn" : "mut"}">${dv > 0 ? "▲" : dv < 0 ? "▼" : "•"} ${perL(l.k)}</span></a>`; };
   const cmp = Object.entries(E.countries).map(([k, X]) => { const g = ecoLast(X, "gdp"), p = ecoLast(X, "cpi"), r = ecoLast(X, "rate"), sc = ecoAnalysis(k, X).score;
     return `<tr class="${k === c ? "on" : ""}" data-eco-c="${k}"><td>${ECO_CTRY[k].f} ${ws(ECO_CTRY[k])}</td><td>${g ? num(g.v, 1) + "%" : "—"}</td><td>${p ? num(p.v, 1) + "%" : "—"}</td><td>${r ? num(r.v, 2) + "%" : "—"}</td><td>${r && p ? num(r.v - p.v, 1) + "%" : "—"}</td><td><b>${sc ?? "—"}</b></td></tr>`; }).join("");
@@ -308,7 +312,7 @@ function ecoView() {
   <div class="card esum"><div class="row2"><div><div class="sh">${I.f} ${Ws("Current situation", "বর্তমান অবস্থা")} — ${ws(I)}</div>${ph ? `<span class="fst ${ph.c === "up" ? "back" : ""} ph-${ph.c}">${ws(ph)}</span> <small class="ev-t">${ws(ph.t)}</small>` : ""}</div>
   ${an.score != null ? `<div class="gauge" style="--v:${an.score}" title="${Ws("Illustrative score", "উদাহরণমূলক স্কোর")}"><b>${an.score}</b><small>/100</small></div>` : ""}</div>
   <ul class="eanal">${an.out.map(t => `<li>${t}</li>`).join("")}</ul>
-  <div class="ekpis">${kp("gdp", Ws("GDP growth", "GDP বৃদ্ধি"), "%", 1)}${kp("cpi", Ws("Inflation", "মুদ্রাস্ফীতি"), "%")}${kp("rate", Ws("Policy rate", "পলিসি রেট"), "%")}${kp("unemp", Ws("Unemployment", "বেকারত্ব"), "%", 1)}${kp("y10", Ws("10Y yield", "১০Y ইল্ড"), "%")}${kp("exp", Ws("Exports", "রপ্তানি"), "%", 1)}</div>
+  <div class="ekpis">${kp("gdp", Ws("GDP growth", "GDP বৃদ্ধি"), "%", 1)}${kp("cpi", Ws("Inflation", "মুদ্রাস্ফীতি"), "%")}${kp("rate", Ws("Policy rate", "পলিসি রেট"), "%")}${kp("unemp", Ws("Unemployment", "বেকারত্ব"), "%", 1)}${kp("y10", Ws("10Y yield", "১০Y ইল্ড"), "%")}${kp("exp", Ws("Exports", "রপ্তানি"), "%", 1)}${kp("pmi", Ws("Mfg PMI", "PMI"), "", 1)}${kp("ip", Ws("Industry", "শিল্প"), "%", 1)}</div>
   <p class="ev-t" style="margin:8px 0 0">${Ws("The score (0–100) is an illustrative mix of growth vs trend, inflation vs target, jobs, exports and the budget, weighted as in your study guide. It is not an official index. For study, not investment advice.", "স্কোর (০–১০০) হলো আপনার স্টাডি গাইডের ওজন অনুযায়ী বৃদ্ধি বনাম প্রবণতা, মুদ্রাস্ফীতি বনাম লক্ষ্য, চাকরি, রপ্তানি ও বাজেটের একটি উদাহরণমূলক মিশ্রণ। এটি সরকারি সূচক নয়। পড়াশোনার জন্য, বিনিয়োগ পরামর্শ নয়।")}</p></div>
   <div class="row2 etool"><div class="sh" style="margin:0">📈 ${Ws("Trends", "প্রবণতা")}</div><label class="esel">${Ws("View", "দেখুন")} <select id="ecoP">${Object.entries(PERIODS).map(([k, v]) => `<option value="${k}" ${ECO.p === k ? "selected" : ""}>${ws(v)}</option>`).join("")}</select></label></div>
   <div class="egrid">${charts}</div>
