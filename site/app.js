@@ -2,7 +2,7 @@
 const store = {get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }};
 const S = {lang: store.get("ml-lang", "both"), tab: "today", filter: "all", q: ""};
-const D = {prices: [], data: [], cal: [], news: [], status: {}, upd: {}, fut: null};
+const D = {prices: [], data: [], cal: [], news: [], status: {}, upd: {}, fut: null, eco: null};
 const FS = {q: "", st: "all", ty: "all", liq: true, sort: "b", dir: 1};
 
 const W = (en, bn) => S.lang === "en" ? en : S.lang === "bn" ? bn : `${bn}<span class="en2">${en}</span>`;
@@ -51,8 +51,9 @@ async function updateNow(btn) {
 /* ---------------- loading ---------------- */
 async function j(f) { const r = await fetch(`data/${f}?t=${Math.floor(Date.now() / 300000)}`); if (!r.ok) throw new Error(f); return r.json(); }
 async function load() {
-  const [p, d, c, n, s, f] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json")]);
+  const [p, d, c, n, s, f, ec] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json"), j("economy.json")]);
   if (f.value) D.fut = f.value;
+  if (ec.value) D.eco = ec.value;
   if (p.value) { D.prices = p.value.items; D.upd.prices = p.value.updated; }
   if (d.value) { D.data = d.value.items; D.upd.data = d.value.updated; }
   if (c.value) { D.cal = c.value.events.filter(e => EVENTS[e.id]); }
@@ -107,6 +108,159 @@ function futDetail(sym) {
   <div class="card" style="overflow-x:auto"><table class="hist"><thead><tr><th>${Ws("Contract", "কন্ট্র্যাক্ট")}</th><th>${Ws("Price", "দাম")}</th><th>OI</th>${com ? "" : `<th>${Ws("OI chg", "OI পরিবর্তন")}</th>`}<th>${Ws("Volume", "ভলিউম")}</th></tr></thead><tbody>${x.spot ? `<tr><td>${Ws("Spot", "স্পট")}${x.ssrc ? ` <small class="ev-t">${esc(x.ssrc)}</small>` : ""}</td><td>${x.sref ? "≈" : ""}${num(x.spot, 2)}</td><td>—</td>${com ? "" : "<td>—</td>"}<td>—</td></tr>` : ""}${x.c.map((c, i) => `<tr><td>${fmtT(c.x + "T06:00:00Z", {day: "numeric", month: "short", year: "2-digit"})}${com && i === x.act ? ` <span class="badge live">${Ws("most active", "সবচেয়ে সক্রিয়")}</span>` : ""}</td><td>${num(c.p, 2)}</td><td>${c.oi.toLocaleString("en-IN")}</td>${com ? "" : `<td class="${c.doi > 0 ? "up" : c.doi < 0 ? "dn" : ""}">${c.doi > 0 ? "+" : ""}${c.doi.toLocaleString("en-IN")}</td>`}<td>${c.v.toLocaleString("en-IN")}</td></tr>`).join("")}</tbody></table>
   <div class="upd">${com ? Ws("MCX prices (delayed) via TradingView", "MCX দাম (বিলম্বিত), TradingView থেকে") : Ws("NSE end-of-day file", "NSE দিনের শেষের ফাইল")} · ${ext(link, Ws("Open chart", "চার্ট খুলুন"))}</div></div>
   ${com ? `<div class="note">${Ws("Spot: gold & silver = IBJA Indian bullion rate (gold 995 per 10 g, silver 999 per kg, without GST). Crude & natural gas ≈ NYMEX price × USD/INR (how MCX values them). Base metals ≈ LME price × USD/INR — it leaves out Indian import duty and premium, so MCX trades well above it; that's why the status for commodities uses Next vs Near (next cheaper than near = backwardation), not spot.", "স্পট: সোনা ও রুপা = IBJA ভারতীয় বুলিয়ন রেট (সোনা ৯৯৫ প্রতি ১০ গ্রাম, রুপা ৯৯৯ প্রতি কেজি, GST ছাড়া)। Crude ও প্রাকৃতিক গ্যাস ≈ NYMEX দাম × USD/INR (MCX এভাবেই মূল্য ধরে)। বেস মেটাল ≈ LME দাম × USD/INR — এতে ভারতের আমদানি শুল্ক ও প্রিমিয়াম নেই, তাই MCX এর চেয়ে বেশ উপরে চলে; সেজন্য কমোডিটির অবস্থা স্পট নয়, নেক্সট বনাম নিয়ার দিয়ে মাপা হয় (নেক্সট নিয়ারের চেয়ে সস্তা = ব্যাকওয়ার্ডেশন)।")}${x.ch === "crude" && x.s.startsWith("NATURAL") ? "<br>" + Ws("Natural gas is seasonal: winter months are usually priced above spring months every year, so a big gap here is partly normal.", "প্রাকৃতিক গ্যাস মৌসুমি: প্রতি বছর শীতের মাসের দাম সাধারণত বসন্তের মাসের চেয়ে বেশি থাকে, তাই এখানে বড় ফারাক আংশিক স্বাভাবিক।") : ""}</div>` : `<div class="note">${Ws("In stocks, futures below spot often means heavy short selling, a dividend coming before expiry, or arbitrage selling. Check news and OI change before reading it as a signal. For study, not investment advice.", "শেয়ারে ফিউচার স্পটের নিচে মানে প্রায়ই বেশি শর্ট সেলিং, এক্সপায়ারির আগে ডিভিডেন্ড, বা আর্বিট্রাজ বিক্রি। সংকেত ধরার আগে খবর ও OI পরিবর্তন দেখুন। পড়াশোনার জন্য, বিনিয়োগ পরামর্শ নয়।")}</div>`}`;
+}
+
+
+/* ---------------- economy view (India, US, China, Japan) ---------------- */
+const ECO = {c: "IN", p: "m"};
+const ECO_CTRY = {IN: {f: "🇮🇳", en: "India", bn: "ভারত", tgt: 4, tgtTxt: {en: "RBI target 4% (band 2–6%)", bn: "RBI লক্ষ্য ৪% (সীমা ২–৬%)"}, cur: "₹ per US$", bank: "RBI"},
+  US: {f: "🇺🇸", en: "US", bn: "আমেরিকা", tgt: 2, tgtTxt: {en: "Fed target 2%", bn: "Fed লক্ষ্য ২%"}, cur: "US dollar index", bank: "Fed"},
+  CN: {f: "🇨🇳", en: "China", bn: "চীন", tgt: 2, tgtTxt: {en: "PBoC aims for about 2%", bn: "PBoC-র লক্ষ্য প্রায় ২%"}, cur: "yuan per US$", bank: "PBoC"},
+  JP: {f: "🇯🇵", en: "Japan", bn: "জাপান", tgt: 2, tgtTxt: {en: "BoJ target 2%", bn: "BoJ লক্ষ্য ২%"}, cur: "yen per US$", bank: "BoJ"}};
+const ECO_IND = [  // key, freq, chart type, name, unit, how to aggregate (avg | last)
+  ["gdp", "q", "bar", {en: "Real GDP growth", bn: "প্রকৃত GDP বৃদ্ধি"}, "% YoY", "avg"],
+  ["cpi", "m", "line", {en: "CPI inflation", bn: "CPI মুদ্রাস্ফীতি"}, "% YoY", "avg"],
+  ["core", "m", "line", {en: "Core CPI inflation", bn: "কোর CPI মুদ্রাস্ফীতি"}, "% YoY", "avg"],
+  ["rate", "m", "line", {en: "Policy rate", bn: "পলিসি রেট"}, "%", "last"],
+  ["real", "m", "bar", {en: "Real policy rate (rate − CPI)", bn: "প্রকৃত পলিসি রেট (রেট − CPI)"}, "%", "avg"],
+  ["unemp", "m", "line", {en: "Unemployment rate", bn: "বেকারত্বের হার"}, "%", "avg"],
+  ["ip", "m", "bar", {en: "Industrial production", bn: "শিল্প উৎপাদন"}, "% YoY", "avg"],
+  ["exp", "m", "bar", {en: "Merchandise exports", bn: "পণ্য রপ্তানি"}, "% YoY", "avg"],
+  ["y10", "m", "line", {en: "10-year bond yield", bn: "১০ বছরের বন্ড ইল্ড"}, "%", "avg"],
+  ["fx", "m", "line", {en: "Currency", bn: "মুদ্রা"}, "", "avg"]];
+const ECO_A = [["NGDP_RPCH", {en: "GDP growth", bn: "GDP বৃদ্ধি"}, "%"], ["PCPIPCH", {en: "Inflation", bn: "মুদ্রাস্ফীতি"}, "%"], ["LUR", {en: "Unemployment", bn: "বেকারত্ব"}, "%"],
+  ["GGXCNL_NGDP", {en: "Govt. fiscal balance", bn: "সরকারি রাজকোষ ব্যালান্স"}, "% of GDP"], ["GGXWDG_NGDP", {en: "Govt. debt", bn: "সরকারি ঋণ"}, "% of GDP"],
+  ["BCA_NGDPD", {en: "Current account", bn: "কারেন্ট অ্যাকাউন্ট"}, "% of GDP"], ["NGDPDPC", {en: "GDP per person", bn: "মাথাপিছু GDP"}, "US$"]];
+const PERIODS = {m: {en: "Monthly", bn: "মাসিক"}, q: {en: "Quarterly", bn: "ত্রৈমাসিক"}, y: {en: "Yearly", bn: "বার্ষিক"}};
+const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const yNow = () => new Date().getFullYear();
+
+function ecoSeries(C, key) {  // raw [[period, value]]
+  if (key === "real") {
+    const r = Object.fromEntries(C.m.rate || []), c = C.m.cpi || [];
+    return c.filter(x => r[x[0]] != null).map(x => [x[0], +(r[x[0]] - x[1]).toFixed(2)]);
+  }
+  return (C.m[key] || C.q[key] || []);
+}
+function ecoAgg(C, ind, per) {  // -> [{l, v, k, f}]
+  const [key, freq, , , , how] = ind, raw = ecoSeries(C, key);
+  if (!raw.length) return [];
+  const qOf = p => p.includes("Q") ? p : p.slice(0, 4) + "-Q" + (Math.floor((+p.slice(5, 7) - 1) / 3) + 1);
+  const grp = (kf) => { const g = new Map(); for (const [p, v] of raw) { const k = kf(p); (g.get(k) || g.set(k, []).get(k)).push(v); }
+    return [...g].map(([k, a]) => ({k, v: +(how === "last" ? a[a.length - 1] : a.reduce((s, x) => s + x, 0) / a.length).toFixed(2), n: a.length})); };
+  if (per === "m") {
+    if (freq === "q") return raw.slice(-10).map(([k, v]) => ({k, v, l: k.replace("-", " ")}));
+    return raw.slice(-24).map(([k, v]) => ({k, v, l: MON3[+k.slice(5, 7) - 1] + " " + k.slice(2, 4)}));
+  }
+  if (per === "q") return grp(qOf).slice(-12).map(x => ({...x, l: x.k.slice(5) + " " + x.k.slice(2, 4), part: freq === "m" && x.n < 3}));
+  let ys = grp(p => p.slice(0, 4)).map(x => ({...x, l: x.k, part: x.k === String(yNow()) && (freq === "m" ? x.n < 12 : x.n < 4)}));
+  const imf = {gdp: "NGDP_RPCH", cpi: "PCPIPCH", unemp: "LUR"}[key], A = imf && C.a[imf];
+  if (A) {  // yearly GDP, inflation and unemployment follow the IMF annual series, with its forecasts for the next two years
+    const have = new Set(ys.filter(x => !x.part).map(x => x.k));
+    const fy = A.filter(([y]) => !have.has(y) && +y <= yNow() + 2 && +y >= 2016).map(([y, v]) => ({k: y, l: y, v, f: +y >= yNow()}));
+    ys = ys.filter(x => !x.part || !A.some(a => a[0] === x.k)).concat(fy).sort((a, b) => a.k.localeCompare(b.k));
+  }
+  return ys.slice(-12);
+}
+function ecoChart(pts, type, unit, label, d = 2) {
+  if (pts.length < 2) return `<div class="empty" style="padding:14px">${Ws("Not enough data for this view.", "এই ভিউয়ের জন্য যথেষ্ট ডেটা নেই।")}</div>`;
+  const W0 = 340, H0 = 175, L = 34, Rm = 8, T = 18, B = 26, vs = pts.map(p => p.v);
+  let lo = Math.min(...vs), hi = Math.max(...vs); if (type === "bar") { lo = Math.min(0, lo); hi = Math.max(0, hi); }
+  const pad = (hi - lo) * .12 || Math.abs(hi) * .1 || 1; lo -= type === "bar" && lo === 0 ? 0 : pad; hi += pad;
+  const X = i => L + (i + .5) * (W0 - L - Rm) / pts.length, Y = v => T + (hi - v) / (hi - lo) * (H0 - T - B), bw = Math.max(3, (W0 - L - Rm) / pts.length * .62);
+  const ticks = [hi - pad * .5, (hi + lo) / 2, lo + pad * .5].map(v => `<text x="${L - 4}" y="${Y(v) + 3}" class="fl" text-anchor="end">${num(v, Math.abs(v) >= 100 ? 0 : 1)}</text><line x1="${L}" x2="${W0 - Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="2 4"/>`).join("");
+  const zero = lo < 0 && hi > 0 ? `<line x1="${L}" x2="${W0 - Rm}" y1="${Y(0)}" y2="${Y(0)}" stroke="#5b6680"/>` : "";
+  const every = Math.ceil(pts.length / 7), lab = pts.map((p, i) => (i % every === (pts.length - 1) % every) ? `<text x="${X(i)}" y="${H0 - 8}" class="fl" text-anchor="middle">${esc(p.l)}</text>` : "").join("");
+  const tip = p => `<title>${esc(p.l)}: ${num(p.v, d)}${unit.startsWith("%") ? "%" : ""}${p.f ? " (IMF forecast)" : p.part ? " (so far)" : ""}</title>`;
+  let marks;
+  if (type === "bar") marks = pts.map((p, i) => { const y0 = Y(Math.max(0, p.v)), h = Math.max(1, Math.abs(Y(p.v) - Y(0)));
+    return `<rect x="${X(i) - bw / 2}" y="${p.v >= 0 ? y0 : Y(0)}" width="${bw}" height="${h}" rx="2" fill="${p.v >= 0 ? "var(--a1)" : "var(--dn)"}" opacity="${p.f || p.part ? .38 : .9}" ${p.f ? 'stroke="var(--a1)" stroke-dasharray="3 2"' : ""}>${tip(p)}</rect>`; }).join("");
+  else { const real = pts.filter(p => !p.f), fc = pts.slice(Math.max(0, real.length - 1));
+    marks = `<polyline fill="none" stroke="var(--a1)" stroke-width="2.4" stroke-linejoin="round" points="${real.map((p) => X(pts.indexOf(p)) + "," + Y(p.v)).join(" ")}" style="filter:drop-shadow(0 0 4px var(--a1))"/>` +
+      (fc.length > 1 && pts.some(p => p.f) ? `<polyline fill="none" stroke="var(--a1)" stroke-width="2" stroke-dasharray="5 4" opacity=".7" points="${fc.map(p => X(pts.indexOf(p)) + "," + Y(p.v)).join(" ")}"/>` : "") +
+      pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="${i === pts.length - 1 ? 4 : 2.6}" fill="${p.f ? "var(--bg)" : "var(--a1)"}" stroke="var(--a1)" stroke-width="1.5">${tip(p)}</circle>`).join(""); }
+  const lp = pts[pts.length - 1];
+  return `<svg viewBox="0 0 ${W0} ${H0}" class="fchart eco" role="img" aria-label="${esc(label)}">${ticks}${zero}${marks}<text x="${X(pts.length - 1) - 7}" y="${Y(lp.v) - 9}" text-anchor="end" class="fv">${num(lp.v, d)}</text>${lab}</svg>`;
+}
+const ecoLast = (C, key) => { const s = ecoSeries(C, key); return s.length ? {k: s[s.length - 1][0], v: s[s.length - 1][1], s} : null; };
+const perL = k => !k ? "" : k.includes("Q") ? k.slice(5) + " " + k.slice(0, 4) : MON3[+k.slice(5, 7) - 1] + " " + k.slice(0, 4);
+function ecoAnalysis(c, C) {
+  const I = ECO_CTRY[c], g = ecoLast(C, "gdp"), p = ecoLast(C, "cpi"), r = ecoLast(C, "rate"), u = ecoLast(C, "unemp"), x = ecoLast(C, "exp"), f = ecoLast(C, "fx");
+  const A = k => Object.fromEntries(C.a[k] || []), wg = A("NGDP_RPCH"), trend = wg[String(yNow() + 5)] ?? wg[String(yNow() + 4)];
+  const out = [], sc = [];
+  const avg = a => a.reduce((s, v) => s + v, 0) / a.length;
+  let phase = null;
+  if (g) {
+    const prev4 = avg(g.s.slice(-5, -1).map(v => v[1])), dir = g.v - prev4 > .3 ? 1 : g.v - prev4 < -.3 ? -1 : 0, abv = trend != null ? g.v >= trend : null;
+    phase = abv == null ? null : abv && dir >= 0 ? "exp" : abv ? "peak" : dir < 0 ? "con" : "rec";
+    out.push(W(`<b>Growth:</b> real GDP grew <b>${num(g.v, 1)}%</b> in ${perL(g.k)} — ${dir > 0 ? "faster than" : dir < 0 ? "slower than" : "close to"} the past year's average (${num(prev4, 1)}%)${trend != null ? `, and ${abv ? "above" : "below"} the IMF's long-run trend of about ${num(trend, 1)}%` : ""}.`,
+      `<b>বৃদ্ধি:</b> ${perL(g.k)}-এ প্রকৃত GDP বেড়েছে <b>${num(g.v, 1)}%</b> — গত এক বছরের গড়ের (${num(prev4, 1)}%) ${dir > 0 ? "চেয়ে দ্রুত" : dir < 0 ? "চেয়ে ধীরে" : "কাছাকাছি"}${trend != null ? `, এবং IMF-এর দীর্ঘমেয়াদি প্রবণতা (~${num(trend, 1)}%)-র ${abv ? "উপরে" : "নিচে"}` : ""}।`));
+    if (trend != null) sc.push([30, Math.max(0, Math.min(100, 50 + (g.v - trend) * 15 + dir * 10))]);
+  }
+  if (p) {
+    const p3 = p.s.slice(-4, -1).map(v => v[1]), dir = p.v - avg(p3) > .2 ? 1 : p.v - avg(p3) < -.2 ? -1 : 0, gap = p.v - I.tgt;
+    out.push(W(`<b>Inflation:</b> ${num(p.v, 2)}% in ${perL(p.k)} (${I.tgtTxt.en}) — ${gap > 1 ? "above target" : gap < -1 ? "below target" : "near target"}, and ${dir > 0 ? "rising" : dir < 0 ? "easing" : "steady"} over the last 3 months.`,
+      `<b>মুদ্রাস্ফীতি:</b> ${perL(p.k)}-এ ${num(p.v, 2)}% (${I.tgtTxt.bn}) — ${gap > 1 ? "লক্ষ্যের উপরে" : gap < -1 ? "লক্ষ্যের নিচে" : "লক্ষ্যের কাছে"}, এবং গত ৩ মাসে ${dir > 0 ? "বাড়ছে" : dir < 0 ? "কমছে" : "স্থির"}।`));
+    sc.push([20, Math.max(0, 100 - Math.abs(gap) * 22 - (gap > 0 && dir > 0 ? 10 : 0))]);
+  }
+  if (r && p) {
+    const real = r.v - p.v;
+    out.push(W(`<b>Policy:</b> ${I.bank} rate ${num(r.v, 2)}%, so the real rate is about <b>${num(real, 2)}%</b> — ${real > 1.5 ? "tight (slows borrowing and spending)" : real >= 0 ? "roughly neutral" : "loose (cheap money supports activity but can feed prices)"}.`,
+      `<b>নীতি:</b> ${I.bank} রেট ${num(r.v, 2)}%, তাই প্রকৃত রেট প্রায় <b>${num(real, 2)}%</b> — ${real > 1.5 ? "কড়া (ঋণ ও খরচ কমায়)" : real >= 0 ? "মোটামুটি নিরপেক্ষ" : "শিথিল (সস্তা টাকা কাজকর্মে সাহায্য করে, তবে দাম বাড়াতে পারে)"}।`));
+  }
+  if (u && u.s.length > 13) {
+    const d = u.v - u.s[u.s.length - 13][1];
+    out.push(W(`<b>Jobs:</b> unemployment ${num(u.v, 1)}% (${perL(u.k)}), ${d > .2 ? "up" : d < -.2 ? "down" : "little changed"} from a year ago.`, `<b>চাকরি:</b> বেকারত্ব ${num(u.v, 1)}% (${perL(u.k)}), এক বছর আগের তুলনায় ${d > .2 ? "বেড়েছে" : d < -.2 ? "কমেছে" : "প্রায় একই"}।`));
+    sc.push([15, Math.max(0, Math.min(100, 60 - d * 60))]);
+  }
+  if (x) {
+    const m3 = avg(x.s.slice(-3).map(v => v[1]));
+    out.push(W(`<b>Trade:</b> goods exports ${m3 >= 0 ? "up" : "down"} ${num(Math.abs(m3), 1)}% a year on average over the last 3 months (to ${perL(x.k)}, in US$).`, `<b>বাণিজ্য:</b> গত ৩ মাসে (${perL(x.k)} পর্যন্ত, ডলারে) পণ্য রপ্তানি গড়ে বছরে ${num(Math.abs(m3), 1)}% ${m3 >= 0 ? "বেড়েছে" : "কমেছে"}।`));
+    sc.push([15, Math.max(0, Math.min(100, 50 + m3 * 2.5))]);
+  }
+  if (f && f.s.length > 13) {
+    const ch = (f.v / f.s[f.s.length - 13][1] - 1) * 100;
+    out.push(c === "US" ? W(`<b>Dollar:</b> the broad dollar index is ${ch >= 0 ? "up" : "down"} ${num(Math.abs(ch), 1)}% in a year.`, `<b>ডলার:</b> ব্রড ডলার ইনডেক্স এক বছরে ${num(Math.abs(ch), 1)}% ${ch >= 0 ? "বেড়েছে" : "কমেছে"}।`)
+      : W(`<b>Currency:</b> ${num(f.v, 2)} ${I.cur} — the ${c === "IN" ? "rupee" : c === "CN" ? "yuan" : "yen"} has ${ch > 0 ? "weakened" : "strengthened"} ${num(Math.abs(ch), 1)}% against the dollar in a year.`, `<b>মুদ্রা:</b> ${num(f.v, 2)} ${I.cur} — এক বছরে ডলারের বিপরীতে ${c === "IN" ? "রুপি" : c === "CN" ? "ইউয়ান" : "ইয়েন"} ${num(Math.abs(ch), 1)}% ${ch > 0 ? "দুর্বল" : "শক্তিশালী"} হয়েছে।`));
+  }
+  const fb = A("GGXCNL_NGDP")[String(yNow())];
+  if (fb != null) sc.push([10, Math.max(0, Math.min(100, 60 + (fb + 3) * 8))]);
+  const ng = wg[String(yNow() + 1)], tg = wg[String(yNow())];
+  if (ng != null && tg != null) out.push(W(`<b>Outlook (IMF):</b> growth ${num(tg, 1)}% this year and ${num(ng, 1)}% next year — ${ng > tg + .2 ? "expected to pick up" : ng < tg - .2 ? "expected to slow" : "expected to stay steady"}.`, `<b>পূর্বাভাস (IMF):</b> এ বছর বৃদ্ধি ${num(tg, 1)}% ও পরের বছর ${num(ng, 1)}% — ${ng > tg + .2 ? "গতি বাড়ার আশা" : ng < tg - .2 ? "ধীর হওয়ার আশা" : "স্থির থাকার আশা"}।`));
+  const wsum = sc.reduce((s, x) => s + x[0], 0), score = wsum ? Math.round(sc.reduce((s, x) => s + x[0] * x[1], 0) / wsum) : null;
+  return {out, score, phase};
+}
+const PHASES = {exp: {en: "Expansion", bn: "সম্প্রসারণ", c: "up", t: {en: "growing above trend and holding up", bn: "প্রবণতার উপরে বাড়ছে ও টিকে আছে"}},
+  peak: {en: "Slowing from a high", bn: "উঁচু থেকে ধীর হচ্ছে", c: "warn", t: {en: "still above trend but losing speed", bn: "এখনও প্রবণতার উপরে, তবে গতি কমছে"}},
+  con: {en: "Slowdown", bn: "মন্দাভাব", c: "dn", t: {en: "below trend and weakening", bn: "প্রবণতার নিচে ও দুর্বল হচ্ছে"}},
+  rec: {en: "Recovery", bn: "পুনরুদ্ধার", c: "up", t: {en: "below trend but improving", bn: "প্রবণতার নিচে, তবে উন্নতি হচ্ছে"}}};
+function ecoView() {
+  const E = D.eco;
+  if (!E) return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2><div class="empty">${Ws("Economic data is loading for the first time…", "প্রথমবার অর্থনৈতিক ডেটা লোড হচ্ছে…")}</div>`;
+  const c = ECO.c, C = E.countries[c], I = ECO_CTRY[c], an = ecoAnalysis(c, C), ph = an.phase && PHASES[an.phase];
+  const kp = (key, name, u, d = 2) => { const l = ecoLast(C, key); if (!l) return ""; const pv = l.s.length > 1 ? l.s[l.s.length - 2][1] : null, dv = pv == null ? 0 : l.v - pv;
+    return `<div class="ekpi"><small>${name}</small><b>${num(l.v, d)}${u}</b><span class="${dv > 0 ? "up" : dv < 0 ? "dn" : "mut"}">${dv > 0 ? "▲" : dv < 0 ? "▼" : "•"} ${perL(l.k)}</span></div>`; };
+  const cmp = Object.entries(E.countries).map(([k, X]) => { const g = ecoLast(X, "gdp"), p = ecoLast(X, "cpi"), r = ecoLast(X, "rate"), sc = ecoAnalysis(k, X).score;
+    return `<tr class="${k === c ? "on" : ""}" data-eco-c="${k}"><td>${ECO_CTRY[k].f} ${ws(ECO_CTRY[k])}</td><td>${g ? num(g.v, 1) + "%" : "—"}</td><td>${p ? num(p.v, 1) + "%" : "—"}</td><td>${r ? num(r.v, 2) + "%" : "—"}</td><td>${r && p ? num(r.v - p.v, 1) + "%" : "—"}</td><td><b>${sc ?? "—"}</b></td></tr>`; }).join("");
+  const charts = ECO_IND.map(ind => { const pts = ecoAgg(C, ind, ECO.p); if (!pts.length) return "";
+    const unit = ind[0] === "fx" ? I.cur : ind[4], src = ind[0] === "real" ? Ws("Policy rate minus CPI inflation", "পলিসি রেট বিয়োগ CPI মুদ্রাস্ফীতি") : (C.src[ind[0]] || "");
+    const note = ECO.p === "m" && ind[1] === "q" ? Ws(" · released quarterly", " · প্রতি ত্রৈমাসিকে প্রকাশ") : ECO.p === "y" && pts.some(p => p.f) ? Ws(" · faded = IMF forecast", " · হালকা = IMF পূর্বাভাস") : pts.some(p => p.part) ? Ws(" · faded = period not finished", " · হালকা = সময়কাল শেষ হয়নি") : "";
+    return `<div class="card ecard"><div class="sh">${ws(ind[3])} <small class="ev-t">${esc(unit)}</small></div>${ecoChart(pts, ind[2], unit, ws(ind[3]), ind[0] === "fx" && c !== "US" ? 2 : 2)}<div class="upd">${esc(src)}${note}</div></div>`; }).join("");
+  const yrs = [yNow() - 2, yNow() - 1, yNow(), yNow() + 1];
+  const atab = `<table class="hist"><thead><tr><th></th>${yrs.map(y => `<th>${y}${y >= yNow() ? "<small class='ev-t'>F</small>" : ""}</th>`).join("")}</tr></thead><tbody>${ECO_A.map(([k, n, u]) => { const m = Object.fromEntries(C.a[k] || []);
+    return `<tr><td>${ws(n)} <small class="ev-t">${u}</small></td>${yrs.map(y => `<td>${m[y] == null ? "—" : k === "NGDPDPC" ? Math.round(m[y]).toLocaleString("en-IN") : num(m[y], 1)}</td>`).join("")}</tr>`; }).join("")}</tbody></table>`;
+  return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>
+  <div class="chips">${Object.entries(ECO_CTRY).map(([k, x]) => `<button class="chip" aria-pressed="${k === c}" data-eco-c="${k}">${x.f} ${ws(x)}</button>`).join("")}</div>
+  <div class="card esum"><div class="row2"><div><div class="sh">${I.f} ${Ws("Current situation", "বর্তমান অবস্থা")} — ${ws(I)}</div>${ph ? `<span class="fst ${ph.c === "up" ? "back" : ""} ph-${ph.c}">${ws(ph)}</span> <small class="ev-t">${ws(ph.t)}</small>` : ""}</div>
+  ${an.score != null ? `<div class="gauge" style="--v:${an.score}" title="${Ws("Illustrative score", "উদাহরণমূলক স্কোর")}"><b>${an.score}</b><small>/100</small></div>` : ""}</div>
+  <ul class="eanal">${an.out.map(t => `<li>${t}</li>`).join("")}</ul>
+  <div class="ekpis">${kp("gdp", Ws("GDP growth", "GDP বৃদ্ধি"), "%", 1)}${kp("cpi", Ws("Inflation", "মুদ্রাস্ফীতি"), "%")}${kp("rate", Ws("Policy rate", "পলিসি রেট"), "%")}${kp("unemp", Ws("Unemployment", "বেকারত্ব"), "%", 1)}${kp("y10", Ws("10Y yield", "১০Y ইল্ড"), "%")}${kp("exp", Ws("Exports", "রপ্তানি"), "%", 1)}</div>
+  <p class="ev-t" style="margin:8px 0 0">${Ws("The score (0–100) is an illustrative mix of growth vs trend, inflation vs target, jobs, exports and the budget, weighted as in your study guide. It is not an official index. For study, not investment advice.", "স্কোর (০–১০০) হলো আপনার স্টাডি গাইডের ওজন অনুযায়ী বৃদ্ধি বনাম প্রবণতা, মুদ্রাস্ফীতি বনাম লক্ষ্য, চাকরি, রপ্তানি ও বাজেটের একটি উদাহরণমূলক মিশ্রণ। এটি সরকারি সূচক নয়। পড়াশোনার জন্য, বিনিয়োগ পরামর্শ নয়।")}</p></div>
+  <div class="row2 etool"><div class="sh" style="margin:0">📈 ${Ws("Trends", "প্রবণতা")}</div><label class="esel">${Ws("View", "দেখুন")} <select id="ecoP">${Object.entries(PERIODS).map(([k, v]) => `<option value="${k}" ${ECO.p === k ? "selected" : ""}>${ws(v)}</option>`).join("")}</select></label></div>
+  <div class="egrid">${charts}</div>
+  <div class="card" style="overflow-x:auto"><div class="sh">🏛 ${Ws("Yearly picture (IMF World Economic Outlook)", "বার্ষিক ছবি (IMF ওয়ার্ল্ড ইকোনমিক আউটলুক)")}</div>${atab}<div class="upd">${Ws("F = IMF estimate or forecast.", "F = IMF-এর অনুমান বা পূর্বাভাস।")} ${ext("https://www.imf.org/external/datamapper/", "IMF DataMapper")}</div></div>
+  <div class="card" style="overflow-x:auto"><div class="sh">🌍 ${Ws("Four countries side by side", "চার দেশ পাশাপাশি")}</div><table class="hist ecmp"><thead><tr><th></th><th>GDP</th><th>${Ws("Inflation", "মুদ্রাস্ফীতি")}</th><th>${Ws("Policy rate", "পলিসি রেট")}</th><th>${Ws("Real rate", "প্রকৃত রেট")}</th><th>${Ws("Score", "স্কোর")}</th></tr></thead><tbody>${cmp}</tbody></table></div>
+  <div class="note">${W("How to read it (from your study guide): never judge one number alone. Look for a pattern across growth, prices, jobs, policy and trade. PMI and exports tend to move first (leading), GDP and production show today (coincident), and unemployment often confirms later (lagging).", "কীভাবে পড়বেন (আপনার স্টাডি গাইড থেকে): একটি সংখ্যা দিয়ে বিচার করবেন না। বৃদ্ধি, দাম, চাকরি, নীতি ও বাণিজ্যের মধ্যে একটি ধারা খুঁজুন। PMI ও রপ্তানি আগে বদলায় (লিডিং), GDP ও উৎপাদন বর্তমান দেখায় (কোইনসিডেন্ট), আর বেকারত্ব প্রায়ই পরে নিশ্চিত করে (ল্যাগিং)।")}<br><small class="ev-t">${Ws("Updated", "আপডেট")} ${fmtT(E.updated, {day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true})}</small></div>`;
 }
 
 /* ---------------- pieces ---------------- */
@@ -378,6 +532,7 @@ const V = {
     ${list.length ? "" : `<div class="empty">${Ws("Nothing matches these filters.", "এই ফিল্টারে কিছু নেই।")}</div>`}</div>
     <div class="note">${W(`<b>Backwardation</b> = futures cheaper than spot (stocks) or the next contract cheaper than the near one (commodities). <b>Contango</b> = the normal opposite. Basis = (Near − Spot) ÷ Spot. Tap a row for the curve and 20-day history.<br>Stocks: NSE end-of-day file (${D.fut.nse_date || "—"}), updates after about 7 pm IST. Commodities: MCX, delayed, updated hourly. “Liquid only” hides stocks with under ₹10 cr turnover in the near contract.`, `<b>ব্যাকওয়ার্ডেশন</b> = ফিউচার স্পটের চেয়ে সস্তা (শেয়ার) বা নেক্সট কন্ট্র্যাক্ট নিয়ারের চেয়ে সস্তা (কমোডিটি)। <b>কনট্যাঙ্গো</b> = স্বাভাবিক উল্টো অবস্থা। বেসিস = (নিয়ার − স্পট) ÷ স্পট। কার্ভ ও ২০ দিনের ইতিহাস দেখতে সারিতে ট্যাপ করুন।<br>শেয়ার: NSE দিনের শেষের ফাইল (${D.fut.nse_date || "—"}), সন্ধ্যা ~৭টার পর আপডেট। কমোডিটি: MCX, বিলম্বিত, প্রতি ঘণ্টায়। “শুধু লিকুইড” নিয়ার কন্ট্র্যাক্টে ₹১০ কোটির কম টার্নওভারের শেয়ার লুকায়।`)}</div>`;
   },
+  eco() { return ecoView(); },
   cal() {
     let h = `<h2>🗓️ ${W("Release calendar (IST)", "রিলিজ ক্যালেন্ডার (IST)")}</h2>${chips()}${(() => { const act = Object.entries(ALERTS).filter(([k]) => new Date(k.split("|")[1]) > Date.now() - 5 * 60000);
       return act.length ? `<div class="card alist"><b>🔔 ${Ws("Your alerts", "আপনার অ্যালার্ট")}</b>${act.map(([k, v]) => { const [id, ts] = k.split("|"); return `<div class="arow"><span>${EVENTS[id] ? ws(EVENTS[id].n) : id}<small>${fmtT(ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(ts)} · ${v.mode === "rep3" ? Ws("3 times", "৩ বার") : Ws("one time", "একবার")}</small></span><button class="bell on" data-bell="${esc(k)}">✎</button></div>`; }).join("")}</div>` : `<div class="note" style="margin:6px 0">🔕 ${Ws("Tap the bell on any upcoming release to get an alert before it.", "যেকোনো আসন্ন রিলিজের ঘণ্টায় ট্যাপ করে আগে অ্যালার্ট নিন।")}</div>`; })()}
@@ -421,6 +576,7 @@ const V = {
 const NAV = [["today", {en: "Today", bn: "আজ"}, '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'],
   ["sig", {en: "Signals", bn: "সংকেত"}, '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'],
   ["fut", {en: "Futures", bn: "ফিউচার"}, '<path d="M3 17l5-5 4 3 8-8"/><path d="M14 7h6v6"/>'],
+  ["eco", {en: "Economy", bn: "অর্থনীতি"}, '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.3 3 14.7 0 18M12 3c-3 3.3-3 14.7 0 18"/>'],
   ["cal", {en: "Calendar", bn: "ক্যালেন্ডার"}, '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],
   ["data", {en: "Data", bn: "ডেটা"}, '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
   ["news", {en: "News", bn: "খবর"}, '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/>'],
@@ -446,6 +602,7 @@ function render() {
     const r = crudeRule({a: A, p: Ap}, E != null && Ep != null ? {a: E, p: Ep} : null);
     out.innerHTML = `${decisionBadge(r, true)}<div class="steps">${r.steps.map(([ok, t]) => `<div class="${ok ? "okk" : "nok"}">${ok ? "✓" : "✗"} ${t}</div>`).join("")}</div>`; };
   ["cA", "cAp", "cE", "cEp", "cC"].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener("input", calc); }); calc();
+  const ep = document.getElementById("ecoP"); if (ep) ep.onchange = e => { ECO.p = e.target.value; render(); };
   const fq = document.getElementById("fq");
   if (fq) fq.addEventListener("input", e => { FS.q = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("fq"); n.focus(); n.setSelectionRange(pos, pos); });
   const qi = document.getElementById("q");
@@ -479,7 +636,7 @@ document.addEventListener("click", e => {
   if (e.target.closest("[data-closesheet]")) { const s = document.querySelector(".sheet"); if (s) s.remove(); render(); return; }
   if (e.target.closest(".toast .tx")) { document.getElementById("toast").classList.remove("show"); return; }
   const fl = e.target.closest(".flip");
-  const t = e.target.closest("button,.tli,[data-fsym],[data-fsort]"); 
+  const t = e.target.closest("button,.tli,[data-fsym],[data-fsort],[data-eco-c]"); 
   if (!t && fl && !e.target.closest("a")) { fl.classList.toggle("f"); return; }
   if (!t) return;
   if (t.dataset.pick != null) { e.stopPropagation(); const r = document.getElementById("qres"); r.innerHTML = t.dataset.ans === "1" ? `<span class="up">✓ ${Ws("Right!", "ঠিক!")}</span> ${Ws("Tap the card to flip back.", "ফিরতে কার্ডে ট্যাপ করুন।")}` : `<span class="dn">✗ ${Ws("Not quite — check the scenario box.", "হয়নি — সিনারিও বক্স দেখুন।")}</span>`; return; }
@@ -496,6 +653,7 @@ document.addEventListener("click", e => {
     const csv = "\ufeff" + rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
     const u = URL.createObjectURL(new Blob([csv], {type: "text/csv"})), l = document.createElement("a"); l.href = u; l.download = "macrolens-signal-records.csv"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return; }
   if (t.dataset.fs) { const [k, v] = t.dataset.fs.split("|"); FS[k] = v; render(); return; }
+  if (t.dataset.ecoC) { ECO.c = t.dataset.ecoC; render(); return; }
   if (t.dataset.fliq) { FS.liq = !FS.liq; render(); return; }
   if (t.dataset.fsort) { const k = t.dataset.fsort; if (FS.sort === k) FS.dir *= -1; else { FS.sort = k; FS.dir = k === "s" ? 1 : 1; } render(); return; }
   if (t.dataset.fsym) { go("fut", "sym:" + t.dataset.fsym); return; }
