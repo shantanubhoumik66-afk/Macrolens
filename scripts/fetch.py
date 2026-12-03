@@ -985,9 +985,9 @@ def fetch_economy():
         age = (NOW - datetime.fromisoformat(prev["updated"])).total_seconds() / 3600 if prev.get("updated") else 99
     except Exception:
         age = 99
-    if prev and (FAST or age < 6):
+    if prev and (FAST or age < 0.9) and prev.get("v") == 2:
         save("economy.json", prev); return
-    E = {"updated": NOW.isoformat(), "countries": {}}
+    E = {"updated": NOW.isoformat(), "v": 2, "countries": {}}
     old = prev.get("countries", {})
     for c, (iso, name) in ECO_C.items():
         E["countries"][c] = {"name": name, "m": {}, "q": {}, "a": {}, "src": {}}
@@ -1031,6 +1031,8 @@ def fetch_economy():
     def bis():
         d = _bis_policy()
         names = {"IN": "RBI repo rate", "US": "Fed funds target", "CN": "PBoC 1-yr loan prime rate", "JP": "BoJ policy rate"}
+        if d.get("US"):  # BIS gives the middle of the Fed's target range; Trading Economics quotes the upper bound
+            d["US"] = [(k, round(v + .125, 3)) for k, v in d["US"]]; names["US"] = "Fed funds target (upper bound)"
         for c in ECO_C: put(c, "m", "rate", d.get(c), "BIS · " + names[c])
     step("BIS", bis)
 
@@ -1121,9 +1123,134 @@ def fetch_economy():
     save("economy.json", E)
 
 
+# --------------------------------------------------------------------------- India trade, current account and forex reserves
+def _te_money(t):
+    m = re.search(r"(-?)\$?\s*(-?[\d,]*\.?\d+)\s*([TBMK]?)", (t or "").replace(" ", ""))
+    if not m or not m.group(2): return None
+    v = float(m.group(2).replace(",", "")) * (-1 if m.group(1) else 1)
+    return round(v * {"T": 1000, "B": 1, "M": .001, "K": 1e-6, "": 1}[m.group(3)], 4)
+
+
+def _te_releases(path):
+    """Release rows from a Trading Economics page -> [(period, actual, previous)], period YYYY-MM, YYYY-Qn or YYYY-MM-DD."""
+    h = get("https://tradingeconomics.com/" + path, timeout=30).decode("utf-8", "ignore")
+    out = []
+    for r in re.findall(r"<tr[^>]*>(.*?)</tr>", h, re.S):
+        if 'id="actual"' not in r: continue
+        cell = lambda n: re.sub(r"\s+", " ", re.sub(r"<[^>]+>|&nbsp;", " ", (re.search(r'id="' + n + r'"[^>]*>(.*?)</td>', r, re.S) or [None, ""])[1])).strip()
+        a, ref = cell("actual"), cell("reference")
+        dt = re.search(r"(20\d\d)-(\d\d)-(\d\d)", r)
+        if not a or not dt: continue
+        ry, rm = int(dt.group(1)), int(dt.group(2))
+        mq, mw, mm = re.match(r"Q([1-4])$", ref), re.match(r"([A-Z][a-z]{2})/(\d{1,2})$", ref), re.match(r"([A-Z][a-z]{2})$", ref)
+        if mq:
+            q = int(mq.group(1)); per = f"{ry - (1 if q * 3 > rm else 0)}-Q{q}"
+        elif mw:
+            mo = [x[:3] for x in MONTHS].index(mw.group(1)) + 1; per = f"{ry - (1 if mo > rm else 0)}-{mo:02d}-{int(mw.group(2)):02d}"
+        elif mm:
+            mo = [x[:3] for x in MONTHS].index(mm.group(1)) + 1; per = f"{ry - (1 if mo > rm else 0)}-{mo:02d}"
+        else:
+            continue
+        out.append((per, _te_money(a), _te_money(cell("previous"))))
+    return out
+
+
+def _te_breakdown(path, n=12):
+    h = get("https://tradingeconomics.com/" + path, timeout=30).decode("utf-8", "ignore")
+    rows, total, year = [], None, None
+    for r in re.findall(r"<tr[^>]*>(.*?)</tr>", h, re.S):
+        c = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>|&nbsp;", " ", x)).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
+        if len(c) < 3 or not re.match(r"20\d\d$", c[-1]): continue
+        v = _te_money(c[1])
+        if v is None: continue
+        if c[0] == "Total": total, year = v, int(c[-1])
+        elif len(rows) < n: rows.append([c[0], v])
+    return {"total": total, "year": year, "rows": rows}
+
+
+def _imf_one(flow, key, start="2015"):
+    u = (f"https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.STA/{flow}/+/{key}?c%5BTIME_PERIOD%5D=ge:{start}"
+         "&dimensionAtObservation=TIME_PERIOD&attributes=none&measures=all")
+    d = json.loads(get(u, timeout=90))["data"]
+    tv = d["structures"][0]["dimensions"]["observation"][0]["values"]
+    ser = next(iter(d["dataSets"][0]["series"].values()))
+    out = []
+    for i, o in (ser.get("observations") or {}).items():
+        t = tv[int(i)].get("value") or tv[int(i)].get("id")
+        if o[0] not in (None, ""): out.append((t.replace("-M", "-"), float(o[0]) / 1e9))
+    return sorted(out)
+
+
+def fetch_trade():
+    prev = load_prev("trade.json")
+    try:
+        age = (NOW - datetime.fromisoformat(prev["updated"])).total_seconds() / 3600 if prev.get("updated") else 99
+    except Exception:
+        age = 99
+    if prev and (FAST or age < 0.9):
+        save("trade.json", prev); return
+    T = {"updated": NOW.isoformat(), "m": {}, "q": {}, "w": {}, "src": {}, "bd": prev.get("bd", {}), "bd_ts": prev.get("bd_ts")}
+    store = prev.get("te", {})  # Trading Economics releases, kept between runs (they override older history)
+
+    def tr(name, fn):
+        try:
+            fn(); ok("trade:" + name)
+        except Exception as e:
+            bad("trade:" + name, e)
+            for f in ("m", "q", "w"):
+                for k, v in prev.get(f, {}).items():
+                    if k not in T[f] and prev.get("src", {}).get(k, "").startswith(name): T[f][k] = v; T["src"][k] = prev["src"][k]
+
+    def hist():
+        for k, sid in (("exp", "XTEXVA01INM667S"), ("imp", "XTIMVA01INM667S")):
+            T["m"][k] = [[p, round(v / 1e9, 3)] for p, v in _fred_m(sid) if p >= "2015"]; T["src"][k] = "FRED · OECD India merchandise trade (US$)"
+    tr("FRED", hist)
+
+    def imf():
+        T["q"]["ca"] = [[p, round(v, 3)] for p, v in _imf_one("BOP", "IND.NETCD_T.CAB.USD.Q")]; T["src"]["ca"] = "IMF · balance of payments"
+        T["q"]["gs"] = [[p, round(v, 3)] for p, v in _imf_one("BOP", "IND.NETCD_T.GS.USD.Q")]; T["src"]["gs"] = "IMF · balance of payments"
+        T["m"]["res"] = [[p, round(v, 2)] for p, v in _imf_one("IRFCL", "IND.IRFCLDT1_IRFCL65_USD.S1XS1311.M")]; T["src"]["res"] = "IMF · international reserves (IRFCL)"
+    tr("IMF", imf)
+
+    def te():
+        fails = []
+        for key, f, path in (("exp", "m", "india/exports"), ("imp", "m", "india/imports"), ("bal", "m", "india/balance-of-trade"),
+                             ("ca", "q", "india/current-account"), ("res", "w", "india/foreign-exchange-reserves")):
+            try:
+                rel = _te_releases(path)
+            except Exception as e:
+                fails.append(f"{path}: {e}"); rel = []
+            d = store.setdefault(key, {})
+            for per, a, _ in rel:
+                if a is not None: d[per] = a
+            time.sleep(1)
+        for key, d in store.items():
+            f = "q" if key == "ca" else "w" if key == "res" else "m"
+            ser = dict(map(tuple, T[f].get(key, [])))
+            ser.update(d)
+            T[f][key] = [[k, v] for k, v in sorted(ser.items())]
+            T["src"][key] = "Trading Economics" + (" · earlier history: " + T["src"][key].split(" · ")[0] if T["src"].get(key) and not T["src"][key].startswith("Trading") else "")
+        T["te"] = store
+        if fails: raise RuntimeError("; ".join(fails))
+    tr("Trading Economics", te)
+    # trade balance = exports - imports wherever both exist (Trading Economics' own balance figures win)
+    ex, im = dict(map(tuple, T["m"].get("exp", []))), dict(map(tuple, T["m"].get("imp", [])))
+    bal = {k: round(ex[k] - im[k], 3) for k in ex if k in im}
+    bal.update(store.get("bal", {}))
+    T["m"]["bal"] = [[k, v] for k, v in sorted(bal.items())]
+    if not T["bd_ts"] or (NOW - datetime.fromisoformat(T["bd_ts"])).total_seconds() > 86400:
+        try:
+            T["bd"] = {k: _te_breakdown("india/" + p) for k, p in (("exp_cat", "exports-by-category"), ("exp_cty", "exports-by-country"),
+                                                                  ("imp_cat", "imports-by-category"), ("imp_cty", "imports-by-country"))}
+            T["bd_ts"] = NOW.isoformat(); ok("trade:breakdown")
+        except Exception as e:
+            bad("trade:breakdown", e)
+    save("trade.json", T)
+
+
 if __name__ == "__main__":
     if FUT_ONLY:  # 5-minute market-hours run: refresh futures prices only, republish everything else as it is
-        keep = {fn: load_prev(fn) for fn in ("prices.json", "data.json", "calendar.json", "news.json", "economy.json", "status.json")}
+        keep = {fn: load_prev(fn) for fn in ("prices.json", "data.json", "calendar.json", "news.json", "economy.json", "trade.json", "status.json")}
         if all(keep.values()):
             for fn, v in keep.items():
                 if fn != "status.json": save(fn, v)
@@ -1137,6 +1264,7 @@ if __name__ == "__main__":
     fetch_news()
     fetch_futures()
     fetch_economy()
+    fetch_trade()
     if FAST:
         st = load_prev("status.json").get("sources", {}); st.update(STATUS); STATUS.clear(); STATUS.update(st)
     save("status.json", {"updated": NOW.isoformat(), "sources": STATUS, "fast": FAST})
