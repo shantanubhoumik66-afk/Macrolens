@@ -1,28 +1,17 @@
-import urllib.request,json,csv,io,concurrent.futures as cf
-UA="Mozilla/5.0 (compatible; MacroLensBot/1.0; +https://github.com/shantanubhoumik66-afk/Macrolens)"
-def g(u,t=30):
-    return urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":UA,"Accept":"*/*"}),timeout=t).read()
-FRED="CPIAUCSL CPILFESL UNRATE FEDFUNDS GS10 INDPRO GDPC1 PAYEMS RSAFS EXJPUS EXCHUS EXINUS JPNCPIALLMINMEI CHNCPIALLMINMEI INDCPIALLMINMEI LRUN64TTJPM156S IRLTLT01JPM156N IRLTLT01INM156N JPNPROINDMISMEI CHNPROINDMISMEI INDPROINDMISMEI JPNRGDPEXP NGDPRSAXDCINQ NGDPRSAXDCCNQ CHNGDPNQDSMEI INTDSRJPM193N INTDSRINM193N IRSTCI01JPM156N XTEXVA01CNM667S XTEXVA01INM667S XTEXVA01JPM667S CPGRLE01JPM659N CPALTT01CNM659N CPALTT01INM659N CPALTT01JPM659N".split()
-def fred(s):
-    try:
-        b=g(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={s}").decode()
-        r=[x for x in csv.reader(io.StringIO(b))][1:]; r=[x for x in r if x[1] not in(".","")]
-        return f"FRED {s} n={len(r)} last={r[-1] if r else None}"
-    except Exception as e: return f"FRED {s} FAIL {e}"
-with cf.ThreadPoolExecutor(8) as ex:
-    for x in ex.map(fred,FRED): print(x)
-DB=["BIS/WS_CBPOL/M.IN","BIS/WS_CBPOL/M.US","BIS/WS_CBPOL/M.CN","BIS/WS_CBPOL/M.JP","IMF/IFS/M.IN.PCPI_PC_CP_A_PT","IMF/CPI/M.IN.CPI._T.YOY_PCH_PA_PT","NBS/M_A01/A01010101","OECD/DSD_STES@DF_CLI/IND.M.LI...AA...H"]
-for s in DB:
-    try:
-        d=json.loads(g(f"https://api.db.nomics.org/v22/series/{s}?observations=1&format=json"))
-        docs=d["series"]["docs"]; x=docs[0] if docs else {}
-        print("DBN",s,len(docs),x.get("series_name","")[:80],list(zip(x.get("period",[])[-2:],x.get("value",[])[-2:])))
-    except Exception as e: print("DBN",s,"FAIL",str(e)[:120])
-try:
-    d=json.loads(g("https://www.imf.org/external/datamapper/api/v1/NGDP_RPCH/IND/USA/CHN/JPN"))
-    print("IMF",{k:{y:v for y,v in d["values"]["NGDP_RPCH"][k].items() if y>="2023"} for k in d["values"]["NGDP_RPCH"]})
-except Exception as e: print("IMF FAIL",e)
-try:
-    d=json.loads(g("https://api.worldbank.org/v2/country/IND;USA;CHN;JPN/indicator/NY.GDP.MKTP.KD.ZG?format=json&date=2020:2026&per_page=100"))
-    print("WB",[(x["countryiso3code"],x["date"],x["value"]) for x in d[1][:8]])
-except Exception as e: print("WB FAIL",e)
+import urllib.request,json
+UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+def g(u,t=40,h=None):
+    return urllib.request.urlopen(urllib.request.Request(u,headers=dict({"User-Agent":UA,"Accept":"*/*"},**(h or {}))),timeout=t).read()
+T=[
+("BIS","https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/M.IN+US+CN+JP?startPeriod=2025-06&format=csv"),
+("OECDCPI","https://sdmx.oecd.org/public/rest/data/OECD.SDD.TPS,DSD_PRICES@DF_PRICES_ALL,1.0/JPN+IND+CHN+USA.M.N.CPI.PA._T.N.GY?startPeriod=2026-01&format=csvfile"),
+("OECDGDP","https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_G20,1.0/Q..IND+CHN+JPN+USA.S1..B1GQ......GY.?startPeriod=2025-Q1&format=csvfile"),
+("OECDUR","https://sdmx.oecd.org/public/rest/data/OECD.SDD.TPS,DSD_LFS@DF_IALFS_UNE_M,1.0/JPN+USA..._Z.Y._T.Y_GE15..M?startPeriod=2026-01&format=csvfile"),
+("MOSPI","https://api.mospi.gov.in/api/cpi/getCPIIndex?base_year=2012&series=Current&year=2026&month_code=10&sector_code=3&group_code=0&format=json"),
+("NBS","https://data.stats.gov.cn/english/easyquery.htm?m=QueryData&dbcode=hgyd&rowcode=zb&colcode=sj&wds=%5B%5D&dfwds=%5B%7B%22wdcode%22%3A%22zb%22%2C%22valuecode%22%3A%22A01010G%22%7D%5D"),
+("BOJ","https://www.stat-search.boj.or.jp/api/v1/getDataCode?format=json&lang=en&db=FM01&code=STRDCLUCON&startDate=202601"),
+("IMFSDMX","https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.STA/CPI/+/IND+CHN+JPN.CPI._T.IX.M?c%5BTIME_PERIOD%5D=ge:2026-01"),
+]
+for n,u in T:
+    try: b=g(u); print("OK",n,len(b),b[:900].decode("utf-8","replace").replace("\n"," | "))
+    except Exception as e: print("FAIL",n,str(e)[:200])
