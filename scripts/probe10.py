@@ -1,8 +1,10 @@
-import os,sys,json,subprocess
-os.environ.update(FUT_ONLY="1",LIVE_URL="https://shantanubhoumik66-afk.github.io/Macrolens")
-r=subprocess.run([sys.executable,"scripts/fetch.py"],capture_output=True,text=True,env=os.environ); print("OUT",r.stdout[-300:].replace("\n"," | "),"ERR",r.stderr[-400:].replace("\n"," | "))
-d=json.load(open("site/data/futures.json")); print("LT",d.get("live_ts"),d.get("live_nse"),d.get("live_mcx"))
-for x in d["items"]:
-    if x["s"] in ("RELIANCE","NIFTY","CRUDEOIL","GOLD","M&M"): print("I",x["s"],x.get("spot"),[(c["x"],c["p"]) for c in x["c"]],x["b"],x.get("lt"),x.get("lm"))
-print("NOLIVE",[x["s"] for x in d["items"] if not x.get("lt")][:40], sum(1 for x in d["items"] if not x.get("lt")))
-print("FILES",sorted(os.listdir("site/data")))
+import urllib.request,re
+UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+h=urllib.request.urlopen(urllib.request.Request("https://tradingeconomics.com/india/gdp-growth-annual",headers={"User-Agent":UA}),timeout=25).read().decode("utf-8","ignore")
+print("LEN",len(h))
+m=re.search(r'<meta id="metaDesc" name="description" content="([^"]+)"',h); print("DESC",m.group(1)[:400] if m else None)
+for k in ["TESymbol","TEChart","symbol","chartData","series","d3","historical","TEObSymbol","data-symbol","markets.tradingeconomics","ws.tradingeconomics","api.tradingeconomics","TEForecast","TELastUpdate","TEPeriod","TEUnit"]:
+    for mm in list(re.finditer(re.escape(k),h))[:2]: print("K",k,re.sub(r"\s+"," ",h[max(0,mm.start()-80):mm.start()+220]))
+for r in re.findall(r"<tr[^>]*>(.*?)</tr>",h,re.S)[:30]:
+    t=re.sub(r"<[^>]+>|&nbsp;"," ",r); t=re.sub(r"\s+"," ",t).strip()
+    if t: print("ROW",t[:160])
