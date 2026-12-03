@@ -437,10 +437,69 @@ function tradeView() {
   <div class="note">${W("Monthly trade comes out mid-month (Commerce Ministry), the current account every quarter (RBI, about 2–3 months later), and forex reserves every Friday (RBI). Product and country lists are yearly. Values in US$ billions. Faded bars = period not finished.", "মাসিক বাণিজ্যের হিসাব মাসের মাঝামাঝি (বাণিজ্য মন্ত্রক), কারেন্ট অ্যাকাউন্ট প্রতি ত্রৈমাসিকে (RBI, প্রায় ২–৩ মাস পরে), আর রিজার্ভ প্রতি শুক্রবার (RBI) আসে। পণ্য ও দেশের তালিকা বার্ষিক। মান মার্কিন ডলারে (বিলিয়ন)।")}<br><small class="ev-t">${Ws("Updated", "আপডেট")} ${fmtT(T.updated, {day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true})}</small></div>`;
 }
 
+/* ---------------- India pulse ---------------- */
+const PF = {  // how to show each unit
+  "percent": v => num(v, 2) + "%", "points": v => num(v, 1), "Units": v => Math.round(v).toLocaleString("en-IN"),
+  "USD Million": v => "$" + num(v / 1000, 2) + "B", "INR Tens of Million": v => (v < 0 ? "−" : "") + "₹" + num(Math.abs(v) / 1e5, 2) + " lakh cr", "INR Billion": v => "₹" + num(v / 1000, 1) + " lakh cr",
+  "Gigawatt-hour": v => num(v / 1000, 1) + " TWh", "Thousand Tonnes": v => num(v / 1000, 1) + " Mt", "Tonnes": v => num(v, 0) + " t", "percent of GDP": v => num(v, 1) + "% GDP"};
+const PULSE_G = [
+  ["💧", {en: "Money & liquidity", bn: "টাকা ও তারল্য"}, [["repo", {en: "RBI repo rate", bn: "RBI রেপো রেট"}, 0, "interest-rate"], ["ib", {en: "Interbank (call) rate", bn: "ইন্টারব্যাংক (কল) রেট"}, -1, "interbank-rate"],
+    ["y10", {en: "10-year G-sec yield", bn: "১০ বছরের সরকারি বন্ড ইল্ড"}, 0, "government-bond-yield"], ["loan", {en: "Bank credit growth (YoY)", bn: "ব্যাংক ঋণ বৃদ্ধি (YoY)"}, 1, "loan-growth"],
+    ["dep", {en: "Bank deposit growth (YoY)", bn: "ব্যাংক আমানত বৃদ্ধি (YoY)"}, 1, "deposit-growth"], ["blr", {en: "Bank lending rate", bn: "ব্যাংক ঋণের সুদ"}, 0, "bank-lending-rate"],
+    ["crr", {en: "Cash reserve ratio", bn: "CRR"}, 0, "cash-reserve-ratio"], ["m3", {en: "Money supply M3", bn: "অর্থ সরবরাহ M3"}, 0, "money-supply-m3"]]],
+  ["🚀", {en: "Early demand signals", bn: "চাহিদার আগাম সংকেত"}, [["cpmi", {en: "Composite PMI", bn: "কম্পোজিট PMI"}, 1, "composite-pmi"], ["spmi", {en: "Services PMI", bn: "সার্ভিস PMI"}, 1, "services-pmi"],
+    ["mpmi", {en: "Manufacturing PMI", bn: "ম্যানুফ্যাকচারিং PMI"}, 1, "manufacturing-pmi"], ["iip", {en: "Industrial production (YoY)", bn: "শিল্প উৎপাদন (YoY)"}, 1, "industrial-production"],
+    ["cons", {en: "Construction output (YoY)", bn: "নির্মাণ উৎপাদন (YoY)"}, 1, "construction-output"], ["elec", {en: "Electricity generated", bn: "বিদ্যুৎ উৎপাদন"}, 1, "electricity-production"],
+    ["steel", {en: "Steel production", bn: "ইস্পাত উৎপাদন"}, 1, "steel-production"], ["cars", {en: "Car registrations", bn: "গাড়ি রেজিস্ট্রেশন"}, 1, "car-registrations"],
+    ["veh", {en: "Total vehicle sales", bn: "মোট গাড়ি বিক্রি"}, 1, "total-vehicle-sales"], ["retail", {en: "Retail sales (YoY)", bn: "খুচরা বিক্রি (YoY)"}, 1, "retail-sales-annual"],
+    ["cu", {en: "Factory capacity use", bn: "কারখানার ক্ষমতা ব্যবহার"}, 1, "capacity-utilization"], ["bconf", {en: "Business confidence", bn: "ব্যবসায়িক আস্থা"}, 1, "business-confidence"],
+    ["cconf", {en: "Consumer confidence", bn: "ভোক্তার আস্থা"}, 1, "consumer-confidence"]]],
+  ["🔥", {en: "Prices beyond CPI", bn: "CPI-র বাইরে দাম"}, [["cpi", {en: "CPI inflation", bn: "CPI মুদ্রাস্ফীতি"}, -1, "inflation-cpi"], ["wpi", {en: "WPI (wholesale) inflation", bn: "WPI (পাইকারি) মুদ্রাস্ফীতি"}, -1, "producer-prices-change"],
+    ["wpif", {en: "WPI fuel & power", bn: "WPI জ্বালানি ও বিদ্যুৎ"}, -1, "wpi-fuel-yoy"], ["food", {en: "Food inflation (CPI)", bn: "খাদ্য মুদ্রাস্ফীতি (CPI)"}, -1, "food-inflation"],
+    ["wpifood", {en: "WPI food", bn: "WPI খাদ্য"}, -1, "wpi-food-index-yoy"], ["infexp", {en: "Households' inflation expectations", bn: "পরিবারের মুদ্রাস্ফীতি প্রত্যাশা"}, -1, "inflation-expectations"]]],
+  ["🌍", {en: "Money flowing in and out", bn: "টাকা ঢোকা ও বেরোনো"}, [["fdi", {en: "FDI inflow (month)", bn: "FDI আগমন (মাস)"}, 1, "foreign-direct-investment"], ["capf", {en: "Capital & financial account (quarter)", bn: "মূলধন ও আর্থিক হিসাব (ত্রৈমাসিক)"}, 1, "capital-flows"],
+    ["remit", {en: "Remittances (quarter)", bn: "প্রবাসী আয় (ত্রৈমাসিক)"}, 1, "remittances"], ["extdebt", {en: "External debt", bn: "বৈদেশিক ঋণ"}, -1, "external-debt"], ["gold", {en: "RBI gold reserves", bn: "RBI সোনার রিজার্ভ"}, 1, "gold-reserves"]]],
+  ["🏛", {en: "Government finances", bn: "সরকারি অর্থ"}, [["fisc", {en: "Fiscal deficit (Apr to date)", bn: "রাজকোষ ঘাটতি (এপ্রিল থেকে)"}, 0, "government-budget-value"], ["rev", {en: "Govt. revenue (Apr to date)", bn: "সরকারি আয় (এপ্রিল থেকে)"}, 0, "government-revenues"],
+    ["spend", {en: "Govt. spending (Apr to date)", bn: "সরকারি খরচ (এপ্রিল থেকে)"}, 0, "fiscal-expenditure"], ["gdebt", {en: "Govt. debt", bn: "সরকারি ঋণ"}, -1, "government-debt-to-gdp"]]]];
+function pulseInsights(P) {
+  const g = k => P[k] && P[k].v, out = [];
+  const add = (cond, en, bn, tone) => { if (cond) out.push([tone, W(en, bn)]); };
+  if (g("ib") != null && g("repo") != null) { const d = g("ib") - g("repo");
+    add(true, `<b>Liquidity:</b> the interbank rate is ${num(g("ib"), 2)}% vs repo ${num(g("repo"), 2)}% (${d > 0 ? "+" : ""}${num(d, 2)} pts) — ${d > .25 ? "cash is tight in the banking system, so loans and bonds feel tighter than the repo rate alone suggests" : d < -.25 ? "banks have surplus cash, which eases borrowing" : "close to normal"}.`,
+      `<b>তারল্য:</b> ইন্টারব্যাংক রেট ${num(g("ib"), 2)}% বনাম রেপো ${num(g("repo"), 2)}% (${d > 0 ? "+" : ""}${num(d, 2)}) — ${d > .25 ? "ব্যাংক ব্যবস্থায় নগদ টাকার টান, তাই ঋণ ও বন্ড রেপোর চেয়ে কড়া" : d < -.25 ? "ব্যাংকে বাড়তি নগদ, ঋণ সহজ" : "প্রায় স্বাভাবিক"}।`, d > .25 ? -1 : d < -.25 ? 1 : 0); }
+  if (g("loan") != null && g("dep") != null) { const d = g("loan") - g("dep");
+    add(true, `<b>Banks:</b> credit is growing ${num(g("loan"), 1)}% and deposits ${num(g("dep"), 1)}% — ${d > 1.5 ? "loans are running ahead of deposits, so banks may have to pay more for deposits (watch bank margins)" : d < -1.5 ? "deposits are ahead of loans: lending appetite is weak" : "in balance"}.`,
+      `<b>ব্যাংক:</b> ঋণ বাড়ছে ${num(g("loan"), 1)}%, আমানত ${num(g("dep"), 1)}% — ${d > 1.5 ? "ঋণ আমানতের চেয়ে দ্রুত, ব্যাংককে আমানতে বেশি সুদ দিতে হতে পারে (ব্যাংকের মার্জিনে নজর)" : d < -1.5 ? "আমানত ঋণের চেয়ে বেশি: ঋণের চাহিদা দুর্বল" : "ভারসাম্যে"}।`, d > 1.5 ? -1 : 0); }
+  if (g("y10") != null && g("cpi") != null) { const r = g("y10") - g("cpi");
+    add(true, `<b>Bonds:</b> the 10-year yield is ${num(g("y10"), 2)}%, a real yield of ${num(r, 2)}% after inflation and ${num(g("y10") - g("repo"), 2)} pts above repo.`, `<b>বন্ড:</b> ১০ বছরের ইল্ড ${num(g("y10"), 2)}%, মুদ্রাস্ফীতি বাদে প্রকৃত ইল্ড ${num(r, 2)}%, রেপোর চেয়ে ${num(g("y10") - g("repo"), 2)} বেশি।`, 0); }
+  if (g("wpi") != null && g("cpi") != null) { const d = g("wpi") - g("cpi");
+    add(Math.abs(d) > 1, `<b>Costs:</b> wholesale inflation (${num(g("wpi"), 1)}%) is ${d > 0 ? "well above" : "below"} retail CPI (${num(g("cpi"), 1)}%)${g("wpif") != null ? `, led by fuel at ${num(g("wpif"), 1)}%` : ""} — ${d > 0 ? "company input costs are rising faster than shop prices: margins get squeezed, and some of it usually reaches CPI later" : "input costs are easing, which helps margins"}.`,
+      `<b>খরচ:</b> পাইকারি মুদ্রাস্ফীতি (${num(g("wpi"), 1)}%) খুচরা CPI-র (${num(g("cpi"), 1)}%) ${d > 0 ? "অনেক উপরে" : "নিচে"}${g("wpif") != null ? `, জ্বালানি ${num(g("wpif"), 1)}%` : ""} — ${d > 0 ? "কোম্পানির কাঁচামালের খরচ দোকানের দামের চেয়ে দ্রুত বাড়ছে: মার্জিন চাপে, পরে কিছুটা CPI-তে আসে" : "কাঁচামালের খরচ কমছে, মার্জিনের পক্ষে ভালো"}।`, d > 0 ? -1 : 1); }
+  if (g("infexp") != null) add(g("infexp") > (g("cpi") || 0) + 2, `<b>Expectations:</b> households expect ${num(g("infexp"), 1)}% inflation a year ahead — far above actual CPI, which keeps pressure on RBI.`, `<b>প্রত্যাশা:</b> পরিবারগুলো আগামী বছরে ${num(g("infexp"), 1)}% মুদ্রাস্ফীতি আশা করছে — আসল CPI-র অনেক উপরে, RBI-র উপর চাপ রাখে।`, -1);
+  if (g("cpmi") != null) add(true, `<b>Activity:</b> composite PMI ${num(g("cpmi"), 1)} (services ${num(g("spmi"), 1)}, manufacturing ${num(g("mpmi"), 1)}) — ${g("cpmi") >= 55 ? "strong expansion" : g("cpmi") >= 50 ? "expanding" : "contracting"}.`, `<b>কাজকর্ম:</b> কম্পোজিট PMI ${num(g("cpmi"), 1)} (সার্ভিস ${num(g("spmi"), 1)}, ম্যানুফ্যাকচারিং ${num(g("mpmi"), 1)}) — ${g("cpmi") >= 55 ? "জোরালো সম্প্রসারণ" : g("cpmi") >= 50 ? "সম্প্রসারণ" : "সংকোচন"}।`, g("cpmi") >= 50 ? 1 : -1);
+  if (P.fdi && P.fdi.p) add(true, `<b>Foreign money:</b> FDI was $${num(g("fdi") / 1000, 2)}B, ${g("fdi") < P.fdi.p ? "down" : "up"} from $${num(P.fdi.p / 1000, 2)}B. With a large current-account deficit, weak inflows mean RBI has to use reserves to steady the rupee.`, `<b>বিদেশি টাকা:</b> FDI $${num(g("fdi") / 1000, 2)}B, আগের $${num(P.fdi.p / 1000, 2)}B থেকে ${g("fdi") < P.fdi.p ? "কমেছে" : "বেড়েছে"}। বড় কারেন্ট অ্যাকাউন্ট ঘাটতির সাথে কম আগমন মানে রুপি সামলাতে RBI-কে রিজার্ভ খরচ করতে হয়।`, g("fdi") < P.fdi.p ? -1 : 1);
+  if (g("fisc") != null && g("rev") != null) add(true, `<b>Government:</b> fiscal deficit so far this year ₹${num(-g("fisc") / 1e5, 2)} lakh cr (revenue ₹${num(g("rev") / 1e5, 2)} lakh cr vs spending ₹${num((g("spend") || 0) / 1e5, 2)} lakh cr).`, `<b>সরকার:</b> এ বছর এখন পর্যন্ত রাজকোষ ঘাটতি ₹${num(-g("fisc") / 1e5, 2)} লক্ষ কোটি (আয় ₹${num(g("rev") / 1e5, 2)} বনাম খরচ ₹${num((g("spend") || 0) / 1e5, 2)} লক্ষ কোটি)।`, 0);
+  return out;
+}
+function pulseView() {
+  const P = (D.eco && D.eco.countries.IN.pulse) || {};
+  if (!Object.keys(P).length) return `<div class="empty">${Ws("India pulse data is loading for the first time…", "প্রথমবার ডেটা লোড হচ্ছে…")}</div>`;
+  const ins = pulseInsights(P);
+  const row = ([k, name, good, slug]) => { const x = P[k]; if (!x) return "";
+    const f = PF[x.u] || (v => num(v, 2)), d = x.p != null ? x.v - x.p : null, pct = x.u === "percent" || x.u === "points" || x.u === "percent of GDP";
+    const tone = d == null || d === 0 || !good ? "mut" : (d > 0) === (good > 0) ? "up" : "dn";
+    const h = Object.values(x.h || {}), per = x.r.length > 7 ? fmtT(x.r + "T06:00:00Z", {day: "numeric", month: "short"}) : MON3[+x.r.slice(5, 7) - 1] + " " + x.r.slice(0, 4);
+    return `<a class="prow" href="https://tradingeconomics.com/india/${slug}" target="_blank" rel="noopener"><span class="pn">${ws(name)} <small class="ev-t">${per}</small></span><b>${f(x.v)}</b><span class="${tone}">${d == null ? "" : (d > 0 ? "▲ " : d < 0 ? "▼ " : "• ") + (pct ? num(Math.abs(d), 2) + (x.u === "points" ? "" : " pts") : num(Math.abs(d / x.p * 100), 1) + "%")}</span><span class="psp">${h.length > 2 ? spark(h) : ""}</span></a>`; };
+  return `<div class="card esum"><div class="sh">📡 ${Ws("India pulse — what the extra data says", "ভারতের নাড়ি — বাড়তি ডেটা কী বলছে")}</div><ul class="eanal">${ins.map(([t, x]) => `<li class="${t < 0 ? "pneg" : t > 0 ? "ppos" : ""}">${x}</li>`).join("")}</ul></div>
+  <div class="egrid">${PULSE_G.map(([ic, ttl, rows]) => `<div class="card ecard"><div class="sh">${ic} ${ws(ttl)}</div>${rows.map(row).join("")}</div>`).join("")}</div>
+  <div class="note">${W("Tap any row to check it on Trading Economics. ▲/▼ shows the change from the previous release; green = good for the economy, red = bad. Mini charts fill in as new releases are saved. Not available here yet: FII/DII daily flows, GST collections and the 8 core industries (Trading Economics doesn't list them for India).", "যেকোনো সারিতে ট্যাপ করে Trading Economics-এ যাচাই করুন। ▲/▼ আগের প্রকাশের তুলনায় পরিবর্তন; সবুজ = অর্থনীতির জন্য ভালো, লাল = খারাপ। নতুন প্রকাশ জমার সাথে ছোট চার্ট ভরবে। এখনও নেই: FII/DII দৈনিক প্রবাহ, GST সংগ্রহ ও ৮টি কোর শিল্প (Trading Economics-এ ভারতের জন্য নেই)।")}</div>`;
+}
+
 function ecoView() {
   const E = D.eco;
   if (!E) return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2><div class="empty">${Ws("Economic data is loading for the first time…", "প্রথমবার অর্থনৈতিক ডেটা লোড হচ্ছে…")}</div>`;
-  const tabs = `<div class="chips etabs"><button class="chip" aria-pressed="${ECO.view === "country"}" data-eco-v="country">🏳️ ${Ws("Country", "দেশ")}</button><button class="chip" aria-pressed="${ECO.view === "compare"}" data-eco-v="compare">⚖️ ${Ws("Compare", "তুলনা")}</button><button class="chip" aria-pressed="${ECO.view === "trade"}" data-eco-v="trade">🇮🇳 ${Ws("Trade & BoP", "বাণিজ্য ও BoP")}</button></div>`;
+  const tabs = `<div class="chips etabs"><button class="chip" aria-pressed="${ECO.view === "country"}" data-eco-v="country">🏳️ ${Ws("Country", "দেশ")}</button><button class="chip" aria-pressed="${ECO.view === "compare"}" data-eco-v="compare">⚖️ ${Ws("Compare", "তুলনা")}</button><button class="chip" aria-pressed="${ECO.view === "trade"}" data-eco-v="trade">🇮🇳 ${Ws("Trade & BoP", "বাণিজ্য ও BoP")}</button><button class="chip" aria-pressed="${ECO.view === "pulse"}" data-eco-v="pulse">📡 ${Ws("India pulse", "ভারতের নাড়ি")}</button></div>`;
+  if (ECO.view === "pulse") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${pulseView()}`;
   if (ECO.view === "compare") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${compareView()}`;
   if (ECO.view === "trade") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${tradeView()}`;
   const c = ECO.c, C = E.countries[c], I = ECO_CTRY[c], an = ecoAnalysis(c, C), ph = an.phase && PHASES[an.phase];

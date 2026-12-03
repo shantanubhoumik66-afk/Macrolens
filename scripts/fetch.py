@@ -985,9 +985,9 @@ def fetch_economy():
         age = (NOW - datetime.fromisoformat(prev["updated"])).total_seconds() / 3600 if prev.get("updated") else 99
     except Exception:
         age = 99
-    if prev and (FAST or age < 0.9) and prev.get("v") == 2:
+    if prev and (FAST or age < 0.9) and prev.get("v") == 3:
         save("economy.json", prev); return
-    E = {"updated": NOW.isoformat(), "v": 2, "countries": {}}
+    E = {"updated": NOW.isoformat(), "v": 3, "countries": {}}
     old = prev.get("countries", {})
     for c, (iso, name) in ECO_C.items():
         E["countries"][c] = {"name": name, "m": {}, "q": {}, "a": {}, "src": {}}
@@ -1087,6 +1087,18 @@ def fetch_economy():
             return f"{y - 1}-Q4" if q == 0 else f"{y}-Q{q}"
         return _ym_add(p, -1)
 
+    PULSE = {"Loan Growth": "loan", "Deposit Growth": "dep", "Interbank Rate": "ib", "Reverse Repo Rate": "rrr", "Cash Reserve Ratio": "crr", "Bank Lending Rate": "blr",
+             "Money Supply M3": "m3", "Services PMI": "spmi", "Composite PMI": "cpmi", "Manufacturing PMI": "mpmi", "Car Registrations": "cars", "Total Vehicle Sales": "veh",
+             "Electricity Production": "elec", "Steel Production": "steel", "Construction Output": "cons", "Capacity Utilization": "cu", "Business Confidence": "bconf",
+             "Consumer Confidence": "cconf", "Retail Sales YoY": "retail", "Producer Prices Change": "wpi", "WPI Fuel YoY": "wpif", "WPI Food Index YoY": "wpifood",
+             "Food Inflation": "food", "Inflation Expectations": "infexp", "Inflation Rate": "cpi", "Interest Rate": "repo", "Foreign Direct Investment": "fdi", "Capital Flows": "capf",
+             "Remittances": "remit", "External Debt": "extdebt", "Gold Reserves": "gold", "Government Budget Value": "fisc", "Government Revenues": "rev",
+             "Fiscal Expenditure": "spend", "Government Debt to GDP": "gdebt", "Industrial Production": "iip", "Manufacturing Production": "mfg"}
+
+    def te_ref(ref):  # "Oct/26" -> 2026-10
+        m = re.match(r"([A-Z][a-z]{2})/(\d{2})$", ref or "")
+        return f"{2000 + int(m.group(2))}-{[x[:3] for x in MONTHS].index(m.group(1)) + 1:02d}" if m else None
+
     def te():
         fails = []
         for c, slug in TE_SLUG.items():
@@ -1097,8 +1109,18 @@ def fetch_economy():
             except Exception as e:
                 h = ""; fails.append(f"{slug}: {e}")
             seen = set()
+            pulse = old.get(c, {}).get("pulse", {}) if c == "IN" else None
+            pseen = set()
             for r in re.findall(r"<tr[^>]*>(.*?)</tr>", h, re.S):
                 cells = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>|&nbsp;", " ", x)).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
+                if pulse is not None and len(cells) >= 4 and cells[0] in PULSE and cells[0] not in pseen:
+                    pseen.add(cells[0])
+                    pid, per = PULSE[cells[0]], te_ref(cells[-1])
+                    v, pv = fnum(cells[1]), fnum(cells[2])
+                    if v is not None and per:
+                        x = pulse.setdefault(pid, {"h": {}})
+                        x.update({"n": cells[0], "v": v, "p": pv, "u": cells[-2] if len(cells) >= 7 else "", "r": per})
+                        x["h"][per] = v
                 if len(cells) < 4 or cells[0] not in TE_KEYS or cells[0] in seen: continue
                 key, f = TE_KEYS[cells[0]]
                 if key == "fx" and c == "US": continue  # TE shows the DXY; the app charts the broad dollar index
@@ -1117,6 +1139,19 @@ def fetch_economy():
                 base = C["src"].get(key, "")
                 C["src"][key] = "Trading Economics (latest releases)" + (" · earlier history: " + base.split(" · ")[0] if base and not base.startswith("Trading") else "")
             C["te"] = store
+            if pulse is not None:
+                try:  # India 10-year government bond yield (market page, daily)
+                    bp = te_page("india/government-bond-yield")
+                    day = NOW.astimezone(IST).date().isoformat()
+                    x = pulse.setdefault("y10", {"h": {}})
+                    old_v = x.get("v")
+                    x.update({"n": "India 10Y bond yield", "v": bp["value"], "p": x["h"].get(sorted(x["h"])[-1]) if x["h"] and sorted(x["h"])[-1] != day else x.get("p", old_v), "u": "percent", "r": day})
+                    x["h"][day] = bp["value"]
+                except Exception as e:
+                    fails.append(f"bond: {e}")
+                for x in pulse.values():
+                    x["h"] = dict(sorted(x["h"].items())[-60:])
+                C["pulse"] = pulse
             time.sleep(1)
         if fails: raise RuntimeError("; ".join(fails))
     step("Trading Economics", te)
