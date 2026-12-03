@@ -847,9 +847,19 @@ ECO_C = {"IN": ("IND", "India"), "US": ("USA", "United States"), "CN": ("CHN", "
 ECO_START = "2016"
 
 
-def _yoy_m(pts):  # [(YYYY-MM, v)] -> YoY %
+def _ym_add(k, n):
+    y, m = int(k[:4]), int(k[5:7]) - 1 + n
+    return f"{y + m // 12}-{m % 12 + 1:02d}"
+
+
+def _yoy_m(pts):  # [(YYYY-MM, v)] -> YoY %; a missing year-ago month (e.g. the Oct-2025 US shutdown gap) uses the average of its neighbours
     d = dict(pts)
-    return [(k, round((v / d[f"{int(k[:4]) - 1}{k[4:]}"] - 1) * 100, 2)) for k, v in pts if d.get(f"{int(k[:4]) - 1}{k[4:]}")]
+    def base(k):
+        b = _ym_add(k, -12)
+        if d.get(b): return d[b]
+        a, c = d.get(_ym_add(b, -1)), d.get(_ym_add(b, 1))
+        return (a + c) / 2 if a and c else None
+    return [(k, round((v / base(k) - 1) * 100, 2)) for k, v in pts if base(k)]
 
 
 def _fred_m(sid):
@@ -898,7 +908,7 @@ def _oecd_gdp():
 def _imf_weo():
     out = {}
     for ind in ("NGDP_RPCH", "PCPIPCH", "LUR", "GGXWDG_NGDP", "BCA_NGDPD", "GGXCNL_NGDP", "NGDPDPC"):
-        v = json.loads(get(f"https://www.imf.org/external/datamapper/api/v1/{ind}/IND/USA/CHN/JPN", timeout=40))["values"][ind]
+        v = json.loads(get(f"https://www.imf.org/external/datamapper/api/v1/{ind}/IND/USA/CHN/JPN", timeout=40, ua="Mozilla/5.0 (compatible; MacroLensBot/1.0; +https://github.com/shantanubhoumik66-afk/Macrolens)"))["values"][ind]
         for iso, ys in v.items():
             if iso in ("IND", "USA", "CHN", "JPN"):
                 out.setdefault(iso, {})[ind] = sorted((y, round(x, 2)) for y, x in ys.items() if x is not None and y >= ECO_START)
@@ -959,6 +969,29 @@ def fetch_economy():
         names = {"IN": "RBI repo rate", "US": "Fed funds target", "CN": "PBoC 1-yr loan prime rate", "JP": "BoJ policy rate"}
         for c in ECO_C: put(c, "m", "rate", d.get(c), "BIS · " + names[c])
     step("BIS", bis)
+
+    def india_latest():  # newer official India figures already tracked elsewhere in the app
+        cin = E["countries"]["IN"]
+        try:
+            it = next((x for x in json.load(open(os.path.join(OUT, "data.json")))["items"] if x["id"] == "india_cpi"), None)
+        except Exception:
+            it = None
+        cands = [(MANUAL["india"]["cpi"]["date"][:7], MANUAL["india"]["cpi"]["value"], MANUAL["india"]["cpi"].get("src", "MOSPI"))]
+        if it and re.match(r"\d{4}-\d{2}", str(it.get("date", ""))) and it.get("value") is not None:
+            cands.append((it["date"][:7], float(it["value"]), "MOSPI (latest release)"))
+        k, v, src = max(cands)
+        cp = cin["m"].get("cpi")
+        if cp and k > cp[-1][0]:
+            cp.append([k, v]); cin["src"]["cpi"] += f" · {k} from {src}"
+        rp, rbi = cin["m"].get("rate"), MANUAL["rbi"]
+        if rp:
+            k, last = rp[-1][0], NOW.astimezone(IST).strftime("%Y-%m")
+            if rbi["asof"][:7] > k:
+                while k < last:
+                    k = _ym_add(k, 1)
+                    rp.append([k, rbi["repo"]["value"] if k >= rbi["asof"][:7] else rp[-1][1]])
+                cin["src"]["rate"] += " · latest from RBI"
+    step("India latest", india_latest)
 
     def oecd():
         d = _oecd_gdp()
