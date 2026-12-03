@@ -51,9 +51,10 @@ async function updateNow(btn) {
 /* ---------------- loading ---------------- */
 async function j(f) { const r = await fetch(`data/${f}?t=${Math.floor(Date.now() / 300000)}`); if (!r.ok) throw new Error(f); return r.json(); }
 async function load() {
-  const [p, d, c, n, s, f, ec] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json"), j("economy.json")]);
+  const [p, d, c, n, s, f, ec, tr] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json"), j("economy.json"), j("trade.json")]);
   if (f.value) D.fut = f.value;
   if (ec.value) D.eco = ec.value;
+  if (tr.value) D.trade = tr.value;
   if (p.value) { D.prices = p.value.items; D.upd.prices = p.value.updated; }
   if (d.value) { D.data = d.value.items; D.upd.data = d.value.updated; }
   if (c.value) { D.cal = c.value.events.filter(e => EVENTS[e.id]); }
@@ -341,7 +342,7 @@ function multiChart(series, unitTxt, zeroLine) {
   const X = i => L + i * (W0 - L - Rm) / (keys.length - 1), Y = v => T + (hi - v) / (hi - lo) * (H0 - T - B), ix = new Map(keys.map((k, i) => [k, i]));
   const ticks = [hi - pad, (hi + lo) / 2, lo + pad].map(v => `<text x="${L - 4}" y="${Y(v) + 3}" class="fl" text-anchor="end">${num(v, 1)}</text><line x1="${L}" x2="${W0 - Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="2 4"/>`).join("");
   const ref = zeroLine != null ? `<line x1="${L}" x2="${W0 - Rm}" y1="${Y(zeroLine)}" y2="${Y(zeroLine)}" stroke="#5b6680"/>` : "";
-  const every = Math.ceil(keys.length / 6), lab = keys.map((k, i) => i % every === (keys.length - 1) % every ? `<text x="${X(i)}" y="${H0 - 8}" class="fl" text-anchor="middle">${esc(k.includes("Q") ? k.slice(5) + " " + k.slice(2, 4) : MON3[+k.slice(5, 7) - 1] + " " + k.slice(2, 4))}</text>` : "").join("");
+  const lmap = new Map(series.flatMap(s => s.pts.map(p => [p.k, p.l]))), every = Math.ceil(keys.length / 6), lab = keys.map((k, i) => i % every === (keys.length - 1) % every ? `<text x="${X(i)}" y="${H0 - 8}" class="fl" text-anchor="middle">${esc(lmap.get(k) || k)}</text>` : "").join("");
   const lines = series.map(s => `<polyline fill="none" stroke="${s.col}" stroke-width="2.2" stroke-linejoin="round" points="${s.pts.map(p => X(ix.get(p.k)) + "," + Y(p.v)).join(" ")}" style="filter:drop-shadow(0 0 3px ${s.col})"/>` +
     s.pts.map(p => `<circle cx="${X(ix.get(p.k))}" cy="${Y(p.v)}" r="5" fill="transparent"><title>${esc(s.name)} · ${esc(p.l)}: ${num(p.v, 2)}</title></circle>`).join("") +
     (s.pts.length ? `<circle cx="${X(ix.get(s.pts[s.pts.length - 1].k))}" cy="${Y(s.pts[s.pts.length - 1].v)}" r="3.5" fill="${s.col}"/>` : "")).join("");
@@ -370,11 +371,78 @@ function compareView() {
   ${compHow(ecoComposite(sel[0]).used)}<p class="ev-t">${Ws("Each country is measured against its own history, so the lines show who is doing better or worse than their usual — not who is bigger.", "প্রতিটি দেশকে তার নিজের ইতিহাসের সাথে মাপা হয়, তাই লাইনগুলো দেখায় কে নিজের স্বাভাবিকের চেয়ে ভালো বা খারাপ করছে — কে বড় তা নয়।")}</p></div>`;
 }
 
+/* ---------------- India trade, current account, reserves ---------------- */
+const TRD = {per: "m"};
+const TPER = {m: {en: "Monthly — MoM", bn: "মাসিক — MoM"}, q: {en: "Quarterly — QoQ", bn: "ত্রৈমাসিক — QoQ"}, y: {en: "Yearly (FY) — YoY", bn: "বার্ষিক (FY) — YoY"}};
+const QM = ["Jan–Mar", "Apr–Jun", "Jul–Sep", "Oct–Dec"];
+const fyOf = p => { const y = +p.slice(0, 4), m = p.includes("Q") ? (+p.slice(-1)) * 3 : +p.slice(5, 7); return m >= 4 ? y + 1 : y; };  // FY ends in March
+const qOfM = p => p.slice(0, 4) + "-Q" + (Math.floor((+p.slice(5, 7) - 1) / 3) + 1);
+const tLab = (k, per) => per === "y" ? `FY${String(k).slice(2)}` : k.includes("Q") ? QM[+k.slice(-1) - 1] + " " + k.slice(2, 4) : MON3[+k.slice(5, 7) - 1] + " " + k.slice(2, 4);
+function tAgg(raw, per, kind) {  // kind: flow (sum) | stock (last) ; raw [[YYYY-MM or YYYY-Qn, v]]
+  if (!raw || !raw.length) return [];
+  const isQ = raw[0][0].includes("Q");
+  if (per === "m" && !isQ) return raw.map(([k, v]) => ({k, v, l: tLab(k, "m")}));
+  const g = new Map();
+  for (const [p, v] of raw) { const k = per === "y" ? String(fyOf(p)) : isQ ? p : qOfM(p); (g.get(k) || g.set(k, []).get(k)).push(v); }
+  const need = per === "y" ? (isQ ? 4 : 12) : (isQ ? 1 : 3);
+  return [...g].map(([k, a]) => ({k, v: +(kind === "stock" ? a[a.length - 1] : a.reduce((s, x) => s + x, 0)).toFixed(2), l: tLab(k, per === "m" ? "q" : per), part: a.length < need}));
+}
+const pctCh = (a, b) => b ? (a - b) / Math.abs(b) * 100 : null;
+const yoyBack = per => per === "m" ? 12 : per === "q" ? 4 : 1;
+const DS = v => v == null ? "" : v < 0 ? `<span class="fst dn-b">${Ws("DEFICIT", "ঘাটতি")}</span>` : `<span class="fst back">${Ws("SURPLUS", "উদ্বৃত্ত")}</span>`;
+const bn$ = v => v == null ? "—" : (v < 0 ? "−" : "") + "$" + num(Math.abs(v), Math.abs(v) >= 100 ? 1 : 2) + "B";
+const chTxt = (v, lbl) => v == null ? "" : `<span class="${v > 0 ? "up" : v < 0 ? "dn" : "mut"}">${v > 0 ? "▲" : v < 0 ? "▼" : "•"} ${num(Math.abs(v), 1)}% ${lbl}</span>`;
+function tradeView() {
+  const T = D.trade;
+  if (!T) return `<div class="empty">${Ws("Trade data is loading for the first time…", "প্রথমবার বাণিজ্য ডেটা লোড হচ্ছে…")}</div>`;
+  const per = TRD.per, P = {m: Ws("MoM", "MoM"), q: Ws("QoQ", "QoQ"), y: Ws("YoY", "YoY")}[per];
+  const full = a => a.filter(x => !x.part);
+  const ex = full(tAgg(T.m.exp, per, "flow")), im = full(tAgg(T.m.imp, per, "flow")), bl = full(tAgg(T.m.bal, per, "flow"));
+  const ca = full(tAgg(T.q.ca, per === "m" ? "q" : per, "flow")), rs = tAgg(T.m.res, per, "stock");
+  const last = a => a[a.length - 1], prevP = a => a[a.length - 2], ago = (a, n) => a[a.length - 1 - n];
+  const card = (title, a, kind, link, extra = "") => { const l = last(a); if (!l) return "";
+    const pp = prevP(a), yy = ago(a, yoyBack(per === "m" && a === ca ? "q" : per)), isBal = kind === "bal";
+    return `<a class="ekpi tk" href="${link}" target="_blank" rel="noopener"><small>${title} ↗</small><b>${bn$(l.v)}</b>${isBal ? DS(l.v) : ""}<span class="mut">${l.l}${l.part ? " · " + Ws("so far", "এখন পর্যন্ত") : ""}</span>
+      ${isBal ? (pp ? `<span>${Ws("previous", "আগের")} ${bn$(pp.v)}${yy && per !== "y" ? " · " + Ws("a year ago", "এক বছর আগে") + " " + bn$(yy.v) : ""}</span>` : "")
+        : `${pp ? chTxt(pctCh(l.v, pp.v), per === "y" ? "YoY" : per === "q" || a === ca ? "QoQ" : "MoM") : ""}${yy && per !== "y" ? " " + chTxt(pctCh(l.v, yy.v), "YoY") : ""}`}${extra}</a>`; };
+  const TE = p => `https://tradingeconomics.com/india/${p}`;
+  const w = T.w.res || [], wl = w[w.length - 1], wp = w[w.length - 2];
+  const imp12 = (T.m.imp || []).slice(-12).reduce((s, x) => s + x[1], 0) / 12, cover = wl && imp12 ? wl[1] / imp12 : null;
+  const span = per === "m" ? 24 : per === "q" ? 12 : 11, cut = a => a.slice(-span).map(x => x.k.includes("Q") ? {...x, l: x.k.slice(5) + " " + x.k.slice(2, 4)} : x);
+  const growth = (a) => a.slice(1).map((x, i) => ({...x, v: +pctCh(x.v, a[i].v).toFixed(2)}));
+  const fisc = D.eco && Object.fromEntries(D.eco.countries.IN.a.GGXCNL_NGDP || []), fy = fisc && fisc[String(yNow())];
+  const gs = T.q.gs || [], gsl = gs[gs.length - 1];
+  const bdList = (b, ttl, link) => !b || !b.rows ? "" : `<div class="card"><div class="sh">${ttl} <small class="ev-t">${b.year} · ${Ws("total", "মোট")} ${bn$(b.total)}</small></div>
+    ${b.rows.map(([n, v]) => `<div class="bdrow"><div class="bdn">${esc(n)}</div><div class="bdb"><i style="width:${Math.max(2, v / b.rows[0][1] * 100)}%"></i></div><div class="bdv">${bn$(v)} <small class="ev-t">${num(v / b.total * 100, 1)}%</small></div></div>`).join("")}
+    <div class="upd">${Ws("Yearly figures (calendar year)", "বার্ষিক হিসাব (ক্যালেন্ডার বছর)")} · ${ext(TE(link), "Trading Economics")}</div></div>`;
+  const status = [
+    [Ws("Trade balance (goods)", "বাণিজ্য ব্যালান্স (পণ্য)"), last(tAgg(T.m.bal, "m", "flow")), TE("balance-of-trade")],
+    [Ws("Goods & services balance", "পণ্য ও সেবা ব্যালান্স"), gsl && {v: gsl[1], l: tLab(gsl[0], "q")}, "https://data.imf.org/en/datasets/IMF.STA:BOP"],
+    [Ws("Current account", "কারেন্ট অ্যাকাউন্ট"), last(tAgg(T.q.ca, "q", "flow")), TE("current-account")],
+    [Ws("Govt. budget (fiscal) balance", "সরকারি বাজেট (রাজকোষ) ব্যালান্স"), fy != null && {v: fy, l: yNow() + " · % GDP · IMF", pct: 1}, `https://www.imf.org/external/datamapper/GGXCNL_NGDP@WEO/IND`]];
+  return `<div class="card esum"><div class="sh">🇮🇳 ${Ws("Surplus or deficit — at a glance", "উদ্বৃত্ত না ঘাটতি — এক নজরে")}</div>
+  <table class="hist"><tbody>${status.filter(x => x[1]).map(([n, x, u]) => `<tr><td><a class="tlink" href="${u}" target="_blank" rel="noopener">${n} ↗</a></td><td><b>${x.pct ? num(x.v, 1) + "%" : bn$(x.v)}</b> <small class="ev-t">${esc(x.l)}</small></td><td>${DS(x.v)}</td></tr>`).join("")}
+  ${wl ? `<tr><td><a class="tlink" href="${TE("foreign-exchange-reserves")}" target="_blank" rel="noopener">${Ws("Forex reserves", "বৈদেশিক মুদ্রার রিজার্ভ")} ↗</a></td><td><b>${bn$(wl[1])}</b> <small class="ev-t">${Ws("week to", "সপ্তাহ")} ${fmtT(wl[0] + "T06:00:00Z", {day: "numeric", month: "short"})}</small></td><td>${wp ? `<span class="fst ${wl[1] >= wp[1] ? "back" : "dn-b"}">${wl[1] >= wp[1] ? Ws("RISING", "বাড়ছে") : Ws("FALLING", "কমছে")} ${bn$(wl[1] - wp[1])}</span>` : ""}</td></tr>` : ""}</tbody></table>
+  <p class="ev-t" style="margin:6px 0 0">${Ws("“Trade balance” is the country's goods trade (exports − imports), not the government's own account. The government's own account is the budget (fiscal) balance.", "“বাণিজ্য ব্যালান্স” হলো দেশের পণ্য বাণিজ্য (রপ্তানি − আমদানি), সরকারের নিজের হিসাব নয়। সরকারের নিজের হিসাব হলো বাজেট (রাজকোষ) ব্যালান্স।")}</p></div>
+  <div class="erow etool"><div class="sh" style="margin:0">📦 ${Ws("Trade & balance of payments", "বাণিজ্য ও লেনদেন ভারসাম্য")}</div><label class="esel">${Ws("View", "দেখুন")} <select id="trdP">${Object.entries(TPER).map(([k, v]) => `<option value="${k}" ${per === k ? "selected" : ""}>${ws(v)}</option>`).join("")}</select></label></div>
+  <div class="ekpis">${card(Ws("Exports", "রপ্তানি"), ex, "flow", TE("exports"))}${card(Ws("Imports", "আমদানি"), im, "flow", TE("imports"))}${card(Ws("Trade balance", "বাণিজ্য ব্যালান্স"), bl, "bal", TE("balance-of-trade"))}${card(Ws("Current account", "কারেন্ট অ্যাকাউন্ট"), ca, "bal", TE("current-account"))}
+  ${wl ? `<a class="ekpi tk" href="${TE("foreign-exchange-reserves")}" target="_blank" rel="noopener"><small>${Ws("Forex reserves", "রিজার্ভ")} ↗</small><b>${bn$(wl[1])}</b><span class="mut">${fmtT(wl[0] + "T06:00:00Z", {day: "numeric", month: "short", year: "numeric"})}</span>${(() => { const a = rs, l = last(a), pp = prevP(a), yy = ago(a, yoyBack(per)); return (pp ? chTxt(pctCh(l.v, pp.v), per === "y" ? "YoY" : per === "q" ? "QoQ" : "MoM") : "") + (yy && per !== "y" ? " " + chTxt(pctCh(l.v, yy.v), "YoY") : ""); })()}${cover ? `<span>${Ws("covers", "আমদানি কভার")} ${num(cover, 1)} ${Ws("months of imports", "মাস")}</span>` : ""}</a>` : ""}</div>
+  <div class="egrid" style="margin-top:12px">
+  <div class="card ecard"><div class="sh">${Ws("Exports vs imports", "রপ্তানি বনাম আমদানি")} <small class="ev-t">US$ bn</small></div>${multiChart([{name: Ws("Exports", "রপ্তানি"), col: "#2dffa2", pts: cut(ex)}, {name: Ws("Imports", "আমদানি"), col: "#ff4d6d", pts: cut(im)}], "exports vs imports")}<div class="evfy">${Ws("Verify", "যাচাই")}: ${ext(TE("exports"), "TE exports")} · ${ext(TE("imports"), "TE imports")} · ${ext("https://www.commerce.gov.in/trade-statistics/", Ws("Commerce Ministry", "বাণিজ্য মন্ত্রক"))}</div></div>
+  <div class="card ecard"><div class="sh">${Ws("Trade balance", "বাণিজ্য ব্যালান্স")} <small class="ev-t">US$ bn · ${Ws("red = deficit", "লাল = ঘাটতি")}</small></div>${ecoChart(cut(bl), "bar", "US$ bn", "trade balance")}<div class="evfy">${ext(TE("balance-of-trade"), "Trading Economics")}</div></div>
+  <div class="card ecard"><div class="sh">${Ws("Growth", "বৃদ্ধি")} — ${P} % <small class="ev-t">${Ws("exports & imports", "রপ্তানি ও আমদানি")}</small></div>${multiChart([{name: Ws("Exports", "রপ্তানি"), col: "#2dffa2", pts: cut(growth(ex))}, {name: Ws("Imports", "আমদানি"), col: "#ff4d6d", pts: cut(growth(im))}], "growth", 0)}</div>
+  <div class="card ecard"><div class="sh">${Ws("Current account balance", "কারেন্ট অ্যাকাউন্ট ব্যালান্স")} <small class="ev-t">US$ bn · ${per === "y" ? "FY" : Ws("quarterly", "ত্রৈমাসিক")}</small></div>${ecoChart(cut(ca).slice(per === "y" ? -11 : -12), "bar", "US$ bn", "current account")}<div class="evfy">${esc(T.src.ca || "")} · ${ext(TE("current-account"), "Trading Economics")} · ${ext("https://www.rbi.org.in/", "RBI")}</div></div>
+  <div class="card ecard"><div class="sh">${Ws("Forex reserves", "বৈদেশিক মুদ্রার রিজার্ভ")} <small class="ev-t">US$ bn · ${Ws("end of period", "সময়কালের শেষে")}</small></div>${ecoChart(cut(rs), "line", "US$ bn", "reserves", 1)}<div class="evfy">${esc(T.src.res || "")} · ${ext(TE("foreign-exchange-reserves"), "Trading Economics")} · ${ext("https://www.rbi.org.in/Scripts/WSSViewDetail.aspx?TYPE=Section&PARAM1=2", Ws("RBI weekly", "RBI সাপ্তাহিক"))}</div></div></div>
+  <div class="egrid" style="margin-top:12px">${bdList(T.bd.exp_cat, "📤 " + Ws("What India exports", "ভারত কী রপ্তানি করে"), "exports-by-category")}${bdList(T.bd.exp_cty, "🌍 " + Ws("Where India exports to", "ভারত কোথায় রপ্তানি করে"), "exports-by-country")}${bdList(T.bd.imp_cat, "📥 " + Ws("What India imports", "ভারত কী আমদানি করে"), "imports-by-category")}${bdList(T.bd.imp_cty, "🚢 " + Ws("Where India imports from", "ভারত কোথা থেকে আমদানি করে"), "imports-by-country")}</div>
+  <div class="note">${W("Monthly trade comes out mid-month (Commerce Ministry), the current account every quarter (RBI, about 2–3 months later), and forex reserves every Friday (RBI). Product and country lists are yearly. Values in US$ billions. Faded bars = period not finished.", "মাসিক বাণিজ্যের হিসাব মাসের মাঝামাঝি (বাণিজ্য মন্ত্রক), কারেন্ট অ্যাকাউন্ট প্রতি ত্রৈমাসিকে (RBI, প্রায় ২–৩ মাস পরে), আর রিজার্ভ প্রতি শুক্রবার (RBI) আসে। পণ্য ও দেশের তালিকা বার্ষিক। মান মার্কিন ডলারে (বিলিয়ন)।")}<br><small class="ev-t">${Ws("Updated", "আপডেট")} ${fmtT(T.updated, {day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true})}</small></div>`;
+}
+
 function ecoView() {
   const E = D.eco;
   if (!E) return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2><div class="empty">${Ws("Economic data is loading for the first time…", "প্রথমবার অর্থনৈতিক ডেটা লোড হচ্ছে…")}</div>`;
-  const tabs = `<div class="chips etabs"><button class="chip" aria-pressed="${ECO.view === "country"}" data-eco-v="country">🏳️ ${Ws("Country", "দেশ")}</button><button class="chip" aria-pressed="${ECO.view === "compare"}" data-eco-v="compare">⚖️ ${Ws("Compare", "তুলনা")}</button></div>`;
+  const tabs = `<div class="chips etabs"><button class="chip" aria-pressed="${ECO.view === "country"}" data-eco-v="country">🏳️ ${Ws("Country", "দেশ")}</button><button class="chip" aria-pressed="${ECO.view === "compare"}" data-eco-v="compare">⚖️ ${Ws("Compare", "তুলনা")}</button><button class="chip" aria-pressed="${ECO.view === "trade"}" data-eco-v="trade">🇮🇳 ${Ws("Trade & BoP", "বাণিজ্য ও BoP")}</button></div>`;
   if (ECO.view === "compare") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${compareView()}`;
+  if (ECO.view === "trade") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${tradeView()}`;
   const c = ECO.c, C = E.countries[c], I = ECO_CTRY[c], an = ecoAnalysis(c, C), ph = an.phase && PHASES[an.phase];
   const kp = (key, name, u, d = 2) => { const l = ecoLast(C, key); if (!l) return ""; const pv = l.s.length > 1 ? l.s[l.s.length - 2][1] : null, dv = pv == null ? 0 : l.v - pv;
     const url = ecoLinks(c, key)[0][1];
@@ -744,6 +812,7 @@ function render() {
   ["cA", "cAp", "cE", "cEp", "cC"].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener("input", calc); }); calc();
   const ep = document.getElementById("ecoP"); if (ep) ep.onchange = e => { ECO.p = e.target.value; render(); };
   const ecm = document.getElementById("ecoCm"); if (ecm) ecm.onchange = e => { ECO.cm = e.target.value; render(); };
+  const tp = document.getElementById("trdP"); if (tp) tp.onchange = e => { TRD.per = e.target.value; render(); };
   const esp = document.getElementById("ecoSpan"); if (esp) esp.onchange = e => { ECO.span = e.target.value; render(); };
   const fq = document.getElementById("fq");
   if (fq) fq.addEventListener("input", e => { FS.q = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("fq"); n.focus(); n.setSelectionRange(pos, pos); });
