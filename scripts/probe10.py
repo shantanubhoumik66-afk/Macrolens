@@ -1,9 +1,8 @@
-import sys,json,gzip,base64,os;sys.path.insert(0,"scripts")
-import fetch
-fetch.load_prev=lambda fn: {}
-fetch.fetch_trade(); print("STATUS",{k:v for k,v in fetch.STATUS.items()})
-d=json.load(open("site/data/trade.json"))
-for f in "mqw":
-    for k,v in d[f].items(): print("S",f,k,len(v),v[:1],v[-4:])
-print("TE",d.get("te")); print("BD",{k:(v["total"],v["year"],v["rows"][:3]) for k,v in d["bd"].items()})
-print("B64",base64.b64encode(gzip.compress(json.dumps(d).encode())).decode())
+import urllib.request,re
+UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+h=urllib.request.urlopen(urllib.request.Request("https://tradingeconomics.com/india/indicators",headers={"User-Agent":UA}),timeout=30).read().decode("utf-8","ignore")
+seen=set()
+for r in re.findall(r"<tr[^>]*>(.*?)</tr>",h,re.S):
+    href=re.search(r'href="(/india/[^"]+)"',r)
+    c=[re.sub(r"\s+"," ",re.sub(r"<[^>]+>|&nbsp;"," ",x)).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>",r,re.S)]
+    if len(c)>=4 and c[0] not in seen: seen.add(c[0]); print("R",(href.group(1) if href else "-"),"|"," | ".join(c)[:140])
