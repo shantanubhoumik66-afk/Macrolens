@@ -1,10 +1,16 @@
 import urllib.request,re
 UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-h=urllib.request.urlopen(urllib.request.Request("https://tradingeconomics.com/india/gdp-growth-annual",headers={"User-Agent":UA}),timeout=25).read().decode("utf-8","ignore")
-print("LEN",len(h))
-m=re.search(r'<meta id="metaDesc" name="description" content="([^"]+)"',h); print("DESC",m.group(1)[:400] if m else None)
-for k in ["TESymbol","TEChart","symbol","chartData","series","d3","historical","TEObSymbol","data-symbol","markets.tradingeconomics","ws.tradingeconomics","api.tradingeconomics","TEForecast","TELastUpdate","TEPeriod","TEUnit"]:
-    for mm in list(re.finditer(re.escape(k),h))[:2]: print("K",k,re.sub(r"\s+"," ",h[max(0,mm.start()-80):mm.start()+220]))
-for r in re.findall(r"<tr[^>]*>(.*?)</tr>",h,re.S)[:30]:
-    t=re.sub(r"<[^>]+>|&nbsp;"," ",r); t=re.sub(r"\s+"," ",t).strip()
-    if t: print("ROW",t[:160])
+def g(u,h=None):
+    return urllib.request.urlopen(urllib.request.Request(u,headers=dict({"User-Agent":UA,"Referer":"https://tradingeconomics.com/","Origin":"https://tradingeconomics.com"},**(h or {}))),timeout=25).read()
+h=g("https://tradingeconomics.com/india/gdp-growth-annual").decode("utf-8","ignore")
+js=re.findall(r'<script[^>]+src="([^"]+)"',h); print("JS",js[:25])
+for u in js:
+    if "tradingeconomics" in u or u.startswith("/") or "cloudfront" in u:
+        uu=u if u.startswith("http") else "https://tradingeconomics.com"+u
+        try:
+            t=g(uu).decode("utf-8","ignore")
+            for m in list(re.finditer(r"TEChartsDatasource|charts-api|securify|/chart\?",t))[:6]: print("USE",uu[-60:],re.sub(r"\s+"," ",t[max(0,m.start()-200):m.start()+300]))
+        except Exception as e: print("JSFAIL",uu,e)
+for u in ["https://charts-api.tradingeconomics.com/chart?s=ingdpy&span=10y","https://charts-api.tradingeconomics.com/chart?s=ingdpy:ind&span=10y&securify=new","https://d3fy-markets.tradingeconomics.com/chart?s=ingdpy:ind&span=10y&securify=new"]:
+    try: b=g(u); print("API OK",u,len(b),b[:300])
+    except Exception as e: print("API FAIL",u,e)
