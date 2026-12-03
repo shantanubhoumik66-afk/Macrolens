@@ -784,18 +784,44 @@ def fetch_futures():
         ist = NOW.astimezone(IST); y, m = ist.year, ist.month
         months = [(y + (m - 1 + k) // 12, (m - 1 + k) % 12) for k in range(0, 8)]
         tick = [f"MCX:{s}{MON[mm]}{yy}" for s, *_ in MCX for yy, mm in months]
+        REF = ["FX_IDC:USDINR", "NYMEX:CL1!", "NYMEX:NG1!", "LME:CA1!", "LME:AH1!", "LME:ZS1!", "LME:PB1!", "LME:NI1!"]
+        tick += REF
         body = json.dumps({"symbols": {"tickers": tick, "query": {"types": []}}, "columns": ["close", "volume", "expiration", "open_interest"]}).encode()
         req = urllib.request.Request("https://scanner.tradingview.com/global/scan", data=body, headers={"User-Agent": UA, "Content-Type": "application/json", "Origin": "https://www.tradingview.com", "Referer": "https://www.tradingview.com/"})
         res = json.loads(urllib.request.urlopen(req, timeout=30).read())["data"]
-        by = {}
+        by, ref = {}, {}
         for r in res:
             cl, vol, ex, oi = r["d"]
+            if r["s"] in REF:
+                ref[r["s"]] = cl; continue
             if not cl or not ex: continue
             ex = str(int(ex)); x = f"{ex[:4]}-{ex[4:6]}-{ex[6:]}"
             if x < ist.date().isoformat(): continue
             base = r["s"].split(":")[1][:-5]
             by.setdefault(base, []).append({"x": x, "p": cl, "oi": int(oi or 0), "v": int(vol or 0)})
         day, n = ist.date().isoformat(), 0
+        # spot references: IBJA (Indian bullion spot) for gold/silver, world price x USD/INR for the rest
+        spots, fxr = {}, ref.get("FX_IDC:USDINR")
+        try:
+            hb = get("https://ibjarates.com/", timeout=25).decode("utf-8", "replace")
+            best = None
+            for m in re.finditer(r'data-label="(AM|PM)"><strong>(\d\d)/(\d\d)/(\d{4})</strong></td>(.*?)</tr>', hb, re.S):
+                k = (m.group(4) + m.group(3) + m.group(2), m.group(1))
+                g = re.search(r'data-label="Gold 995">\s*([\d.]+)', m.group(5)); sv = re.search(r'data-label="Silver 999">\s*([\d.]+)', m.group(5))
+                if g and sv and (best is None or k > best[0]): best = (k, float(g.group(1)), float(sv.group(1)))
+            if best:
+                (dk, ap), g995, s999 = best
+                lab = f"IBJA {dk[6:]}/{dk[4:6]} {ap}"
+                for sy in ("GOLD", "GOLDM"): spots[sy] = (g995, lab, False)
+                for sy in ("SILVER", "SILVERM"): spots[sy] = (s999, lab, False)
+        except Exception as e:
+            bad("futures:ibja", e)
+        else:
+            ok("futures:ibja", "ok" if spots else "no rates")
+        if fxr:
+            for sy, rk, k in [("CRUDEOIL", "NYMEX:CL1!", 1), ("NATURALGAS", "NYMEX:NG1!", 1), ("COPPER", "LME:CA1!", .001), ("ALUMINIUM", "LME:AH1!", .001),
+                              ("ZINC", "LME:ZS1!", .001), ("LEAD", "LME:PB1!", .001), ("NICKEL", "LME:NI1!", .001)]:
+                if ref.get(rk): spots[sy] = (round(ref[rk] * fxr * k, 2), ("NYMEX" if "NYMEX" in rk else "LME") + " × USD/INR", True)
         for s, name, ch, unit in MCX:
             cs = sorted(by.get(s, []), key=lambda c: c["x"])
             cs = [c for c in cs if c["oi"] > 0 or c["v"] > 0][:4]
@@ -804,7 +830,9 @@ def fetch_futures():
             dte = max(1, (date.fromisoformat(cs[0]["x"]) - ist.date()).days)
             act = max(range(len(cs)), key=lambda i: cs[i]["v"])
             o = old.get(s, {}); n += 1
-            out["items"].append({"s": s, "name": name, "t": "com", "ch": ch, "unit": unit, "spot": None, "c": cs, "b": round(b, 3), "cv": round(b, 3),
+            sp = spots.get(s, (None, None, None))
+            out["items"].append({"s": s, "name": name, "t": "com", "ch": ch, "unit": unit, "spot": sp[0], "ssrc": sp[1], "sref": sp[2],
+                                 "sb": round((cs[0]["p"] - sp[0]) / sp[0] * 100, 3) if sp[0] else None, "c": cs, "b": round(b, 3), "cv": round(b, 3),
                                  "ann": None, "dte": dte, "act": act, "st": _status(b), "was": o.get("st") if o.get("d") != day else o.get("was"), "d": day,
                                  "h": _hist(old, s, day, b)})
         if not n: raise RuntimeError("no MCX contracts returned")
@@ -814,12 +842,144 @@ def fetch_futures():
     save("futures.json", out)
 
 
+# --------------------------------------------------------------------------- economy view (India, US, China, Japan)
+ECO_C = {"IN": ("IND", "India"), "US": ("USA", "United States"), "CN": ("CHN", "China"), "JP": ("JPN", "Japan")}
+ECO_START = "2016"
+
+
+def _yoy_m(pts):  # [(YYYY-MM, v)] -> YoY %
+    d = dict(pts)
+    return [(k, round((v / d[f"{int(k[:4]) - 1}{k[4:]}"] - 1) * 100, 2)) for k, v in pts if d.get(f"{int(k[:4]) - 1}{k[4:]}")]
+
+
+def _fred_m(sid):
+    raw = get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}", ua=BOT, timeout=40).decode()
+    return [(r[0][:7], float(r[1])) for r in list(csv.reader(io.StringIO(raw)))[1:] if len(r) > 1 and r[1] not in (".", "") and r[0][:4] >= str(int(ECO_START) - 1)]
+
+
+def _imf_cpi_yoy():
+    u = ("https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.STA/CPI/+/IND+CHN+JPN+USA.CPI._T.YOY_PCH_PA_PT.M"
+         f"?c%5BTIME_PERIOD%5D=ge:{ECO_START}-01&dimensionAtObservation=TIME_PERIOD")
+    d = json.loads(get(u, timeout=60))["data"]
+    st = d["structures"][0]["dimensions"]
+    sdims, tvals = st["series"], st["observation"][0]["values"]
+    ai = [i for i, x in enumerate(sdims) if x["id"] in ("COUNTRY", "REF_AREA")][0]
+    out = {}
+    for key, ser in d["dataSets"][0]["series"].items():
+        iso = sdims[ai]["values"][int(key.split(":")[ai])]["id"]
+        pts = []
+        for oi, ob in ser["observations"].items():
+            t = tvals[int(oi)].get("value") or tvals[int(oi)].get("id")
+            if ob[0] is None: continue
+            t = t.replace("-M", "-")
+            pts.append((t[:7], round(float(ob[0]), 2)))
+        out[iso] = sorted(pts)
+    return out
+
+
+def _bis_policy():
+    raw = get(f"https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/M.IN+US+CN+JP?startPeriod={ECO_START}-01&format=csv", timeout=60).decode()
+    out = {}
+    for r in csv.DictReader(io.StringIO(raw)):
+        if r.get("OBS_VALUE") not in (None, "", "NaN"):
+            out.setdefault(r["REF_AREA"], []).append((r["TIME_PERIOD"][:7], float(r["OBS_VALUE"])))
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def _oecd_gdp():
+    u = ("https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_G20,/"
+         f"Q.Y.IND+USA+CHN+JPN.S1.S1.B1GQ._Z._Z._Z.PC.L.GY.?startPeriod={ECO_START}-Q1&format=csvfile")
+    out = {}
+    for r in csv.DictReader(io.StringIO(get(u, timeout=60).decode("utf-8", "replace"))):
+        if r.get("OBS_VALUE"): out.setdefault(r["REF_AREA"], []).append((r["TIME_PERIOD"], round(float(r["OBS_VALUE"]), 2)))
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def _imf_weo():
+    out = {}
+    for ind in ("NGDP_RPCH", "PCPIPCH", "LUR", "GGXWDG_NGDP", "BCA_NGDPD", "GGXCNL_NGDP", "NGDPDPC"):
+        v = json.loads(get(f"https://www.imf.org/external/datamapper/api/v1/{ind}/IND/USA/CHN/JPN", timeout=40))["values"][ind]
+        for iso, ys in v.items():
+            if iso in ("IND", "USA", "CHN", "JPN"):
+                out.setdefault(iso, {})[ind] = sorted((y, round(x, 2)) for y, x in ys.items() if x is not None and y >= ECO_START)
+    return out
+
+
+def fetch_economy():
+    prev = load_prev("economy.json")
+    try:
+        age = (NOW - datetime.fromisoformat(prev["updated"])).total_seconds() / 3600 if prev.get("updated") else 99
+    except Exception:
+        age = 99
+    if prev and (FAST or age < 6):
+        save("economy.json", prev); return
+    E = {"updated": NOW.isoformat(), "countries": {}}
+    old = prev.get("countries", {})
+    for c, (iso, name) in ECO_C.items():
+        E["countries"][c] = {"name": name, "m": {}, "q": {}, "a": {}, "src": {}}
+
+    def put(c, f, k, pts, src):
+        if pts:
+            E["countries"][c][f][k] = [list(p) for p in pts]; E["countries"][c]["src"][k] = src
+
+    def step(name, fn):
+        try:
+            fn(); ok("economy:" + name)
+        except Exception as e:
+            bad("economy:" + name, e)
+            for c in E["countries"]:  # keep yesterday's numbers for this source
+                for f in ("m", "q", "a"):
+                    for k, v in old.get(c, {}).get(f, {}).items():
+                        if k not in E["countries"][c][f] and old[c].get("src", {}).get(k, "").startswith(name):
+                            E["countries"][c][f][k] = v; E["countries"][c]["src"][k] = old[c]["src"][k]
+
+    def us_fred():
+        put("US", "m", "cpi", _yoy_m(_fred_m("CPIAUCSL")), "FRED · BLS CPI-U, YoY")
+        put("US", "m", "core", _yoy_m(_fred_m("CPILFESL")), "FRED · BLS core CPI, YoY")
+        put("US", "m", "unemp", _fred_m("UNRATE"), "FRED · BLS unemployment rate")
+        put("US", "m", "y10", _fred_m("GS10"), "FRED · US 10-year Treasury")
+        put("US", "m", "ip", _yoy_m(_fred_m("INDPRO")), "FRED · Fed industrial production, YoY")
+        put("US", "m", "fx", _fred_m("TWEXBGSMTH"), "FRED · broad US dollar index")
+        put("JP", "m", "unemp", _fred_m("LRUN64TTJPM156S"), "FRED · OECD Japan unemployment rate")
+        put("JP", "m", "y10", _fred_m("IRLTLT01JPM156N"), "FRED · OECD Japan 10-year JGB yield")
+        for c, sid in (("IN", "EXINUS"), ("CN", "EXCHUS"), ("JP", "EXJPUS")):
+            put(c, "m", "fx", _fred_m(sid), f"FRED · Fed H.10 ({sid}), per US$")
+        for c, iso in (("IN", "IN"), ("US", "US"), ("CN", "CN"), ("JP", "JP")):
+            put(c, "m", "exp", _yoy_m(_fred_m(f"XTEXVA01{iso}M667S")), "FRED · OECD merchandise exports (US$), YoY")
+    step("FRED", us_fred)
+
+    def imf_cpi():
+        d = _imf_cpi_yoy()
+        for c, (iso, _) in ECO_C.items():
+            if c != "US": put(c, "m", "cpi", d.get(iso), "IMF CPI · national CPI, YoY")
+    step("IMF CPI", imf_cpi)
+
+    def bis():
+        d = _bis_policy()
+        names = {"IN": "RBI repo rate", "US": "Fed funds target", "CN": "PBoC 1-yr loan prime rate", "JP": "BoJ policy rate"}
+        for c in ECO_C: put(c, "m", "rate", d.get(c), "BIS · " + names[c])
+    step("BIS", bis)
+
+    def oecd():
+        d = _oecd_gdp()
+        for c, (iso, _) in ECO_C.items(): put(c, "q", "gdp", d.get(iso), "OECD · real GDP growth, YoY")
+    step("OECD", oecd)
+
+    def weo():
+        d = _imf_weo()
+        for c, (iso, _) in ECO_C.items():
+            for k, v in d.get(iso, {}).items(): put(c, "a", k, v, "IMF World Economic Outlook")
+    step("IMF WEO", weo)
+    save("economy.json", E)
+
+
 if __name__ == "__main__":
     prices = fetch_prices()
     data = fetch_data()
     build_calendar(data)
     fetch_news()
     fetch_futures()
+    fetch_economy()
     if FAST:
         st = load_prev("status.json").get("sources", {}); st.update(STATUS); STATUS.clear(); STATUS.update(st)
     save("status.json", {"updated": NOW.isoformat(), "sources": STATUS, "fast": FAST})
