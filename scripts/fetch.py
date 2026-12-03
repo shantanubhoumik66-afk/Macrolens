@@ -784,18 +784,44 @@ def fetch_futures():
         ist = NOW.astimezone(IST); y, m = ist.year, ist.month
         months = [(y + (m - 1 + k) // 12, (m - 1 + k) % 12) for k in range(0, 8)]
         tick = [f"MCX:{s}{MON[mm]}{yy}" for s, *_ in MCX for yy, mm in months]
+        REF = ["FX_IDC:USDINR", "NYMEX:CL1!", "NYMEX:NG1!", "LME:CA1!", "LME:AH1!", "LME:ZS1!", "LME:PB1!", "LME:NI1!"]
+        tick += REF
         body = json.dumps({"symbols": {"tickers": tick, "query": {"types": []}}, "columns": ["close", "volume", "expiration", "open_interest"]}).encode()
         req = urllib.request.Request("https://scanner.tradingview.com/global/scan", data=body, headers={"User-Agent": UA, "Content-Type": "application/json", "Origin": "https://www.tradingview.com", "Referer": "https://www.tradingview.com/"})
         res = json.loads(urllib.request.urlopen(req, timeout=30).read())["data"]
-        by = {}
+        by, ref = {}, {}
         for r in res:
             cl, vol, ex, oi = r["d"]
+            if r["s"] in REF:
+                ref[r["s"]] = cl; continue
             if not cl or not ex: continue
             ex = str(int(ex)); x = f"{ex[:4]}-{ex[4:6]}-{ex[6:]}"
             if x < ist.date().isoformat(): continue
             base = r["s"].split(":")[1][:-5]
             by.setdefault(base, []).append({"x": x, "p": cl, "oi": int(oi or 0), "v": int(vol or 0)})
         day, n = ist.date().isoformat(), 0
+        # spot references: IBJA (Indian bullion spot) for gold/silver, world price x USD/INR for the rest
+        spots, fxr = {}, ref.get("FX_IDC:USDINR")
+        try:
+            hb = get("https://ibjarates.com/", timeout=25).decode("utf-8", "replace")
+            best = None
+            for m in re.finditer(r'data-label="(AM|PM)"><strong>(\d\d)/(\d\d)/(\d{4})</strong></td>(.*?)</tr>', hb, re.S):
+                k = (m.group(4) + m.group(3) + m.group(2), m.group(1))
+                g = re.search(r'data-label="Gold 995">\s*([\d.]+)', m.group(5)); sv = re.search(r'data-label="Silver 999">\s*([\d.]+)', m.group(5))
+                if g and sv and (best is None or k > best[0]): best = (k, float(g.group(1)), float(sv.group(1)))
+            if best:
+                (dk, ap), g995, s999 = best
+                lab = f"IBJA {dk[6:]}/{dk[4:6]} {ap}"
+                for sy in ("GOLD", "GOLDM"): spots[sy] = (g995, lab, False)
+                for sy in ("SILVER", "SILVERM"): spots[sy] = (s999, lab, False)
+        except Exception as e:
+            bad("futures:ibja", e)
+        else:
+            ok("futures:ibja", "ok" if spots else "no rates")
+        if fxr:
+            for sy, rk, k in [("CRUDEOIL", "NYMEX:CL1!", 1), ("NATURALGAS", "NYMEX:NG1!", 1), ("COPPER", "LME:CA1!", .001), ("ALUMINIUM", "LME:AH1!", .001),
+                              ("ZINC", "LME:ZS1!", .001), ("LEAD", "LME:PB1!", .001), ("NICKEL", "LME:NI1!", .001)]:
+                if ref.get(rk): spots[sy] = (round(ref[rk] * fxr * k, 2), ("NYMEX" if "NYMEX" in rk else "LME") + " × USD/INR", True)
         for s, name, ch, unit in MCX:
             cs = sorted(by.get(s, []), key=lambda c: c["x"])
             cs = [c for c in cs if c["oi"] > 0 or c["v"] > 0][:4]
@@ -804,7 +830,9 @@ def fetch_futures():
             dte = max(1, (date.fromisoformat(cs[0]["x"]) - ist.date()).days)
             act = max(range(len(cs)), key=lambda i: cs[i]["v"])
             o = old.get(s, {}); n += 1
-            out["items"].append({"s": s, "name": name, "t": "com", "ch": ch, "unit": unit, "spot": None, "c": cs, "b": round(b, 3), "cv": round(b, 3),
+            sp = spots.get(s, (None, None, None))
+            out["items"].append({"s": s, "name": name, "t": "com", "ch": ch, "unit": unit, "spot": sp[0], "ssrc": sp[1], "sref": sp[2],
+                                 "sb": round((cs[0]["p"] - sp[0]) / sp[0] * 100, 3) if sp[0] else None, "c": cs, "b": round(b, 3), "cv": round(b, 3),
                                  "ann": None, "dte": dte, "act": act, "st": _status(b), "was": o.get("st") if o.get("d") != day else o.get("was"), "d": day,
                                  "h": _hist(old, s, day, b)})
         if not n: raise RuntimeError("no MCX contracts returned")
