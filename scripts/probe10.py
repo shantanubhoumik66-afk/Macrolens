@@ -1,9 +1,3 @@
-import sys,json,gzip,base64;sys.path.insert(0,"scripts")
-import fetch
-fetch.fetch_economy()
-print("STATUS",fetch.STATUS)
-d=json.load(open("site/data/economy.json"))
-for c,x in d["countries"].items():
-    for f in "mqa":
-        for k,v in x[f].items(): print("S",c,f,k,len(v),v[0],v[-3:])
-print("B64",base64.b64encode(gzip.compress(json.dumps(d).encode())).decode())
+import urllib.request,json,time
+d=json.loads(urllib.request.urlopen(f"https://shantanubhoumik66-afk.github.io/Macrolens/data/economy.json?t={int(time.time())}",timeout=20).read())
+print("LIVE",d["updated"],{c:sorted(list(x["m"])+list(x["q"])) for c,x in d["countries"].items()})
