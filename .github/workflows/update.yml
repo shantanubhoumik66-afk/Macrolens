@@ -35,6 +35,7 @@ jobs:
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
           FAST: ${{ github.event_name == 'schedule' && github.event.schedule != '7 * * * *' && '1' || '0' }}
           FUT_ONLY: ${{ github.event.schedule == '*/5 3-18 * * 1-5' && '1' || '0' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
         run: python scripts/fetch.py
       - name: App version (lets open apps offer "Update")
         run: |

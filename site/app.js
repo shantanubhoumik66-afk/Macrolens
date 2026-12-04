@@ -1254,4 +1254,13 @@ setInterval(checkVersion, 10 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); checkVersion(); } });
 setInterval(() => { if (!document.hidden && !document.querySelector("details[open]") && !document.getElementById("q") && !document.querySelector(".flip.f") && S.tab !== "sig" && !document.querySelector(".sheet")) render(); }, 60000);   // refresh countdowns
 setInterval(() => { if (!document.hidden) load(); }, 15 * 60000);  // pick up the hourly data
+// new releases: the server republishes within minutes of a release; check every minute and reload at once
+setInterval(async () => {
+  if (document.hidden) return;
+  try {
+    const r = await fetch(`data/status.json?t=${Date.now()}`, {cache: "no-store"}); if (!r.ok) return;
+    const st = await r.json();
+    if (D.status && st.updated && D.status.updated && st.updated !== D.status.updated) { J_BUST = Date.now(); await load(); J_BUST = 0; toast(Ws("New data arrived — app updated", "নতুন ডেটা এসেছে — অ্যাপ আপডেট হয়েছে")); }
+  } catch (e) {}
+}, 60000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", {updateViaCache: "none"}).then(r => r.update()).catch(() => {});

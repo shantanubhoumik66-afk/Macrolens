@@ -1,0 +1,35 @@
+name: Release watcher
+
+on:
+  schedule:
+    - cron: "20 4 * * 1-5"    # India morning  (9:50 IST)
+    - cron: "10 6 * * 1-5"    # India noon     (11:40 IST)
+    - cron: "25 9 * * 1-5"    # India afternoon (14:55 IST)
+    - cron: "10 13 * * 1-5"   # US releases    (18:40 IST)
+    - cron: "40 18 * * 1-5"   # Fed decision   (00:10 IST)
+    - cron: "10 1 * * 1-6"    # China          (6:40 IST)
+    - cron: "15 23 * * 0-4"   # Japan          (4:45 IST)
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Watch for new releases and start the update when one appears
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WATCH_TEST: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+        run: python scripts/watch.py

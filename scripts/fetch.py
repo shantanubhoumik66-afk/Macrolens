@@ -760,6 +760,7 @@ def _nse_rows(prev):
 
 
 FUT_ONLY = os.environ.get("FUT_ONLY") == "1"
+FORCE = os.environ.get("FORCE") == "1"  # started by the release watcher or by hand: skip the "fetched recently" shortcuts
 TV_IDX = {"NIFTY": "NIFTY", "BANKNIFTY": "BANKNIFTY", "FINNIFTY": "CNXFINANCE", "MIDCPNIFTY": "NIFTY_MID_SELECT", "NIFTYNXT50": "NIFTYJR"}
 
 
@@ -1004,7 +1005,7 @@ def fetch_economy():
         age = (NOW - datetime.fromisoformat(prev["updated"])).total_seconds() / 3600 if prev.get("updated") else 99
     except Exception:
         age = 99
-    if prev and (FAST or age < 0.9) and prev.get("v") == 3:
+    if prev and (FAST or (age < 0.9 and not FORCE)) and prev.get("v") == 3:
         save("economy.json", prev); return
     E = {"updated": NOW.isoformat(), "v": 3, "countries": {}}
     old = prev.get("countries", {})
@@ -1241,7 +1242,7 @@ def fetch_trade():
         age = (NOW - datetime.fromisoformat(prev["updated"])).total_seconds() / 3600 if prev.get("updated") else 99
     except Exception:
         age = 99
-    if prev and (FAST or age < 0.9):
+    if prev and (FAST or (age < 0.9 and not FORCE)):
         save("trade.json", prev); return
     T = {"updated": NOW.isoformat(), "m": {}, "q": {}, "w": {}, "src": {}, "bd": prev.get("bd", {}), "bd_ts": prev.get("bd_ts")}
     store = prev.get("te", {})  # Trading Economics releases, kept between runs (they override older history)
