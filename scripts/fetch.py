@@ -242,6 +242,32 @@ def fetch_data():
             ok("rbi:check")
     except Exception as e:
         bad("rbi:check", e)
+    # US releases: Trading Economics is the source (it posts within minutes; FRED can lag by hours)
+    for iid, path in TE_US.items():
+        if FAST and iid not in ("us_nfp", "us_unrate", "us_claims", "us_cpi", "us_core_cpi"):
+            for itm in items:
+                if itm["id"] == iid and prev_pub.get(iid, {}).get("src") == "Trading Economics": itm.update({k: prev_pub[iid][k] for k in ("value", "prev", "date", "src", "url", "hist") if k in prev_pub[iid]})
+            continue
+        try:
+            r = te_rel(path)
+            if r["value"] is None: raise RuntimeError("no value")
+            itm = next((x for x in items if x["id"] == iid), None)
+            if itm is None:
+                itm = {"id": iid, "unit": {"us_nfp": "K", "us_claims": "K"}.get(iid, "%"), "hist": []}; items.append(itm)
+            newer = str(r["date"]) >= str(itm.get("date", ""))[:10]
+            if newer:
+                if str(r["date"]) != str(itm.get("date", ""))[:10]: itm["hist"] = (itm.get("hist", []) + [r["value"]])[-14:]
+                elif itm.get("hist"): itm["hist"][-1] = r["value"]
+                itm.update({"value": r["value"], "prev": r["prev"] if r["prev"] is not None else itm.get("prev"), "date": r["date"],
+                            "value_txt": r["value_txt"], "prev_txt": r["prev_txt"]})
+                if r["fc_next"]: itm["fc_next"] = r["fc_next"]
+            itm.update({"src": "Trading Economics", "url": r["url"]})
+            p0 = prev_pub.get(iid)
+            itm["changed"] = (NOW.isoformat() if p0 and (p0.get("date") != itm["date"] or p0.get("value") != itm["value"]) else (p0 or {}).get("changed"))
+            ok("data:te:" + iid, str(r["date"]))
+        except Exception as e:
+            bad("data:te:" + iid, e)
+        time.sleep(1)
     te = fetch_te(prev_pub)
     for iid, it in te.items():
         if iid == "india_cpi_te":
@@ -405,6 +431,40 @@ def te_page(path):
             if fc:
                 out["fc_next"] = fc
     return out
+
+
+def te_rel(path):
+    """Latest release from a Trading Economics page's release table: actual, previous, period, next forecast."""
+    h = get("https://tradingeconomics.com/" + path, timeout=25, tries=1).decode("utf-8", "ignore")
+    rows = [r for r in re.findall(r"<tr[^>]*>(.*?)</tr>", h, re.S) if 'id="actual"' in r]
+    cell = lambda r, n: re.sub(r"\s+", " ", re.sub(r"<[^>]+>|&nbsp;", " ", (re.search(r'id="' + n + r'"[^>]*>(.*?)</td>', r, re.S) or [None, ""])[1])).strip()
+    def num(t):
+        m = re.search(r"-?\d[\d,]*\.?\d*", t or "")
+        return float(m.group(0).replace(",", "")) if m else None
+    rel = [r for r in rows if cell(r, "actual")]
+    if not rel:
+        raise RuntimeError("no release rows")
+    last = rel[-1]; dt = re.search(r"(20\d\d)-(\d\d)-(\d\d)", last)
+    ref = cell(last, "reference"); ry, rm = (int(dt.group(1)), int(dt.group(2))) if dt else (NOW.year, NOW.month)
+    mw, mm, mq = re.match(r"([A-Z][a-z]{2})/(\d{1,2})$", ref), re.match(r"([A-Z][a-z]{2})$", ref), re.match(r"Q([1-4])$", ref)
+    if mw:
+        mo = [x[:3] for x in MONTHS].index(mw.group(1)) + 1; per = f"{ry - (1 if mo > rm else 0)}-{mo:02d}-{int(mw.group(2)):02d}"
+    elif mm:
+        mo = [x[:3] for x in MONTHS].index(mm.group(1)) + 1; per = f"{ry - (1 if mo > rm else 0)}-{mo:02d}-01"
+    elif mq:
+        q = int(mq.group(1)); per = f"{ry - (1 if q * 3 > rm else 0)}-{(q - 1) * 3 + 1:02d}-01"
+    elif not ref and dt:  # policy decisions have no reference period: use the decision date
+        per = dt.group(0)
+    else:
+        raise RuntimeError("reference not understood: " + ref)
+    i = rows.index(last); nxt = rows[i + 1] if i + 1 < len(rows) else None
+    return {"value": num(cell(last, "actual")), "prev": num(cell(last, "previous")), "date": per, "value_txt": cell(last, "actual"),
+            "prev_txt": cell(last, "previous"), "fc_next": (cell(nxt, "consensus") or cell(nxt, "forecast")) if nxt else "", "url": "https://tradingeconomics.com/" + path}
+
+
+TE_US = {"us_nfp": "united-states/non-farm-payrolls", "us_unrate": "united-states/unemployment-rate", "us_cpi": "united-states/inflation-cpi",
+         "us_core_cpi": "united-states/core-inflation-rate", "us_claims": "united-states/jobless-claims", "us_gdp": "united-states/gdp-growth",
+         "fed_funds": "united-states/interest-rate"}
 
 
 def fetch_te(prev_pub):
