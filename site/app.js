@@ -789,7 +789,7 @@ function statusView() {
 }
 
 /* ---------------- live helper (free Cloudflare Worker): new releases within 1-2 minutes ---------------- */
-const LIVE_DEFAULT = "";  // filled in once the helper is set up
+const LIVE_DEFAULT = "https://macrolens-live.shantanubhoumik66.workers.dev";
 const liveUrl = () => { try { return (localStorage.getItem("ml-live-url") || LIVE_DEFAULT).replace(/\/+$/, ""); } catch (e) { return LIVE_DEFAULT; } };
 const TE2P = {"Loan Growth": "loan", "Deposit Growth": "dep", "Interbank Rate": "ib", "Reverse Repo Rate": "rrr", "Cash Reserve Ratio": "crr", "Bank Lending Rate": "blr", "Money Supply M3": "m3",
   "Services PMI": "spmi", "Composite PMI": "cpmi", "Manufacturing PMI": "mpmi", "Car Registrations": "cars", "Total Vehicle Sales": "veh", "Electricity Production": "elec", "Steel Production": "steel",
