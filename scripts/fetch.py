@@ -223,6 +223,51 @@ def fetch_data():
         if isinstance(v, dict) and "value" in v:
             items.append({"id": "rbi_" + k, "value": v["value"], "prev": v.get("prev"), "date": MANUAL["rbi"]["asof"],
                           "unit": "%", "hist": v.get("hist", []), "url": "https://www.rbi.org.in/", "src": "RBI", "manual": True})
+    # after a policy meeting, pick up the new repo rate automatically if the manual value is now out of date
+    try:
+        if not FAST or NOW.astimezone(IST).date().isoformat() in MANUAL["rbi_decisions"]:
+            h = get("https://tradingeconomics.com/india/interest-rate", timeout=25).decode("utf-8", "ignore")
+            md = re.search(r'<meta id="metaDesc" name="description" content="([^"]+)"', h)
+            mv = md and re.search(r"(?:to|at)\s+(\d+(?:\.\d+)?)\s*(?:%|percent)", md.group(1))
+            if mv:
+                tv = float(mv.group(1))
+                if 2 <= tv <= 12 and abs(tv - MANUAL["rbi"]["repo"]["value"]) > 1e-9:
+                    for itm in items:
+                        if itm["id"] in ("rbi_repo", "rbi_sdf", "rbi_msf"):
+                            nv = round(tv + {"rbi_repo": 0, "rbi_sdf": -.25, "rbi_msf": .25}[itm["id"]], 2)
+                            itm.update({"prev": itm["value"], "value": nv, "date": NOW.astimezone(IST).date().isoformat(), "hist": (itm["hist"] + [nv])[-10:],
+                                        "src": "Trading Economics (auto)", "url": "https://tradingeconomics.com/india/interest-rate", "manual": False})
+                    MANUAL["rbi"]["repo"]["value"] = tv
+                    bad("rbi:auto", f"repo rate picked up from Trading Economics: {tv}% — update scripts/manual.json")
+            ok("rbi:check")
+    except Exception as e:
+        bad("rbi:check", e)
+    # US releases: Trading Economics is the source (it posts within minutes; FRED can lag by hours)
+    for iid, path in TE_US.items():
+        if FAST and iid not in ("us_nfp", "us_unrate", "us_claims", "us_cpi", "us_core_cpi"):
+            for itm in items:
+                if itm["id"] == iid and prev_pub.get(iid, {}).get("src") == "Trading Economics": itm.update({k: prev_pub[iid][k] for k in ("value", "prev", "date", "src", "url", "hist") if k in prev_pub[iid]})
+            continue
+        try:
+            r = te_rel(path)
+            if r["value"] is None: raise RuntimeError("no value")
+            itm = next((x for x in items if x["id"] == iid), None)
+            if itm is None:
+                itm = {"id": iid, "unit": {"us_nfp": "K", "us_claims": "K"}.get(iid, "%"), "hist": []}; items.append(itm)
+            newer = str(r["date"]) >= str(itm.get("date", ""))[:10]
+            if newer:
+                if str(r["date"]) != str(itm.get("date", ""))[:10]: itm["hist"] = (itm.get("hist", []) + [r["value"]])[-14:]
+                elif itm.get("hist"): itm["hist"][-1] = r["value"]
+                itm.update({"value": r["value"], "prev": r["prev"] if r["prev"] is not None else itm.get("prev"), "date": r["date"],
+                            "value_txt": r["value_txt"], "prev_txt": r["prev_txt"]})
+                if r["fc_next"]: itm["fc_next"] = r["fc_next"]
+            itm.update({"src": "Trading Economics", "url": r["url"]})
+            p0 = prev_pub.get(iid)
+            itm["changed"] = (NOW.isoformat() if p0 and (p0.get("date") != itm["date"] or p0.get("value") != itm["value"]) else (p0 or {}).get("changed"))
+            ok("data:te:" + iid, str(r["date"]))
+        except Exception as e:
+            bad("data:te:" + iid, e)
+        time.sleep(1)
     te = fetch_te(prev_pub)
     for iid, it in te.items():
         if iid == "india_cpi_te":
@@ -386,6 +431,38 @@ def te_page(path):
             if fc:
                 out["fc_next"] = fc
     return out
+
+
+def te_rel(path):
+    """Latest release from a Trading Economics page's release table: actual, previous, period, next forecast."""
+    h = get("https://tradingeconomics.com/" + path, timeout=25, tries=1).decode("utf-8", "ignore")
+    rows = [r for r in re.findall(r"<tr[^>]*>(.*?)</tr>", h, re.S) if 'id="actual"' in r]
+    cell = lambda r, n: re.sub(r"\s+", " ", re.sub(r"<[^>]+>|&nbsp;", " ", (re.search(r'id="' + n + r'"[^>]*>(.*?)</td>', r, re.S) or [None, ""])[1])).strip()
+    def num(t):
+        m = re.search(r"-?\d[\d,]*\.?\d*", t or "")
+        return float(m.group(0).replace(",", "")) if m else None
+    rel = [r for r in rows if cell(r, "actual")]
+    if not rel:
+        raise RuntimeError("no release rows")
+    last = rel[-1]; dt = re.search(r"(20\d\d)-(\d\d)-(\d\d)", last)
+    ref = cell(last, "reference"); ry, rm = (int(dt.group(1)), int(dt.group(2))) if dt else (NOW.year, NOW.month)
+    mw, mm, mq = re.match(r"([A-Z][a-z]{2})/(\d{1,2})$", ref), re.match(r"([A-Z][a-z]{2})$", ref), re.match(r"Q([1-4])$", ref)
+    if mw:
+        mo = [x[:3] for x in MONTHS].index(mw.group(1)) + 1; per = f"{ry - (1 if mo > rm else 0)}-{mo:02d}-{int(mw.group(2)):02d}"
+    elif mm:
+        mo = [x[:3] for x in MONTHS].index(mm.group(1)) + 1; per = f"{ry - (1 if mo > rm else 0)}-{mo:02d}-01"
+    elif mq:
+        q = int(mq.group(1)); per = f"{ry - (1 if q * 3 > rm else 0)}-{(q - 1) * 3 + 1:02d}-01"
+    else:
+        raise RuntimeError("reference not understood: " + ref)
+    i = rows.index(last); nxt = rows[i + 1] if i + 1 < len(rows) else None
+    return {"value": num(cell(last, "actual")), "prev": num(cell(last, "previous")), "date": per, "value_txt": cell(last, "actual"),
+            "prev_txt": cell(last, "previous"), "fc_next": (cell(nxt, "consensus") or cell(nxt, "forecast")) if nxt else "", "url": "https://tradingeconomics.com/" + path}
+
+
+TE_US = {"us_nfp": "united-states/non-farm-payrolls", "us_unrate": "united-states/unemployment-rate", "us_cpi": "united-states/inflation-cpi",
+         "us_core_cpi": "united-states/core-inflation-rate", "us_claims": "united-states/jobless-claims", "us_gdp": "united-states/gdp-growth",
+         "fed_funds": "united-states/interest-rate"}
 
 
 def fetch_te(prev_pub):
@@ -741,6 +818,7 @@ def _nse_rows(prev):
 
 
 FUT_ONLY = os.environ.get("FUT_ONLY") == "1"
+FORCE = os.environ.get("FORCE") == "1"  # started by the release watcher or by hand: skip the "fetched recently" shortcuts
 TV_IDX = {"NIFTY": "NIFTY", "BANKNIFTY": "BANKNIFTY", "FINNIFTY": "CNXFINANCE", "MIDCPNIFTY": "NIFTY_MID_SELECT", "NIFTYNXT50": "NIFTYJR"}
 
 
@@ -985,9 +1063,9 @@ def fetch_economy():
         age = (NOW - datetime.fromisoformat(prev["updated"])).total_seconds() / 3600 if prev.get("updated") else 99
     except Exception:
         age = 99
-    if prev and (FAST or age < 0.9) and prev.get("v") == 2:
+    if prev and (FAST or (age < 0.9 and not FORCE)) and prev.get("v") == 3:
         save("economy.json", prev); return
-    E = {"updated": NOW.isoformat(), "v": 2, "countries": {}}
+    E = {"updated": NOW.isoformat(), "v": 3, "countries": {}}
     old = prev.get("countries", {})
     for c, (iso, name) in ECO_C.items():
         E["countries"][c] = {"name": name, "m": {}, "q": {}, "a": {}, "src": {}}
@@ -1222,7 +1300,7 @@ def fetch_trade():
         age = (NOW - datetime.fromisoformat(prev["updated"])).total_seconds() / 3600 if prev.get("updated") else 99
     except Exception:
         age = 99
-    if prev and (FAST or age < 0.9):
+    if prev and (FAST or (age < 0.9 and not FORCE)):
         save("trade.json", prev); return
     T = {"updated": NOW.isoformat(), "m": {}, "q": {}, "w": {}, "src": {}, "bd": prev.get("bd", {}), "bd_ts": prev.get("bd_ts")}
     store = prev.get("te", {})  # Trading Economics releases, kept between runs (they override older history)
