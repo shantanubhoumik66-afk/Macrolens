@@ -621,10 +621,98 @@ function conclusionBox(items, title) {
   <p class="ev-t" style="margin:8px 0 0">${Ws("Built automatically from the latest figures on this page using standard cause-and-effect links, so it updates when the data changes. Stock names are examples of each sector. Prices also depend on valuations, company results and news. For study, not investment advice.", "এই পাতার সর্বশেষ সংখ্যা থেকে প্রচলিত কারণ-ফল সম্পর্ক ধরে স্বয়ংক্রিয়ভাবে তৈরি, তাই ডেটা বদলালে বদলায়। শেয়ারের নাম খাতের উদাহরণ মাত্র। দাম মূল্যায়ন, কোম্পানির ফল ও খবরের উপরও নির্ভর করে। পড়াশোনার জন্য, বিনিয়োগ পরামর্শ নয়।")}</p></div>`;
 }
 
+/* ---------------- Fiscal report monitor (ICRA, Dec 2026) ---------------- */
+const RPT = {
+  title: L2("Budget may overshoot by ₹1.5 lakh crore — what it means for stocks", "সরকারের বাজেটে দেড় লক্ষ কোটি টাকার অতিরিক্ত ঘাটতির আশঙ্কা — শেয়ার বাজারে প্রভাব"),
+  src: L2("Based on an ICRA report (shared 4 Dec 2026). Figures are for Apr–Oct of the financial year.", "ICRA-এর রিপোর্টের ভিত্তিতে (৪ ডিসেম্বর ২০২৬ শেয়ার করা)। সংখ্যাগুলো অর্থবর্ষের এপ্রিল–অক্টোবরের।"),
+  deficit: [[L2("Fiscal deficit Apr–Oct 2025", "রাজকোষ ঘাটতি এপ্রিল–অক্টোবর ২০২৫"), 8.3], [L2("Fiscal deficit Apr–Oct 2026", "রাজকোষ ঘাটতি এপ্রিল–অক্টোবর ২০২৬"), 9.5]],
+  defGrowth: 15.7, targetUsed: 56.3,
+  flows: [[L2("Revenue receipts", "রাজস্ব আয়"), 18.7, 5.9], [L2("Revenue expenditure", "রাজস্ব ব্যয়"), 22.0, 9.6], [L2("Capital expenditure (capex)", "মূলধনী ব্যয়"), 7.0, 14.1], [L2("Gross tax collection", "মোট কর আদায়"), 22.8, 7.8]],
+  taxes: [[L2("Customs duty", "কাস্টমস ডিউটি"), 27.7, L2("higher import duty on gold & silver", "সোনা-রুপোর আমদানি শুল্ক বৃদ্ধি")], [L2("GST", "GST"), 18.3, L2("strong consumption", "জোরালো ভোগ")],
+    [L2("Corporate tax", "কর্পোরেট ট্যাক্স"), 17.7, L2("healthy company profits", "কোম্পানির ভালো মুনাফা")], [L2("Personal income tax", "ব্যক্তিগত আয়কর"), 5.2, L2("slower than expected", "প্রত্যাশার চেয়ে ধীর")],
+    [L2("Excise duty", "এক্সাইজ ডিউটি"), -21.1, L2("cut on petrol & diesel", "পেট্রোল-ডিজেলে শুল্ক কমানো")]],
+  stress: [[L2("Extra fertiliser subsidy", "অতিরিক্ত সার ভর্তুকি"), 1.05], [L2("Extra fuel subsidy", "অতিরিক্ত জ্বালানি ভর্তুকি"), .50], [L2("Lower dividends from oil PSUs", "তেল কোম্পানি থেকে কম ডিভিডেন্ড"), .15],
+    [L2("Shortfall in direct taxes", "প্রত্যক্ষ কর থেকে কম আয়"), .20], [L2("Shortfall in excise duty", "এক্সাইজ ডিউটি থেকে কম আয়"), 1.10]],
+  offsets: [[L2("Extra customs duty on gold & silver", "সোনা-রুপোর অতিরিক্ত আমদানি শুল্ক"), .50], [L2("Economic Stabilisation Fund", "ইকোনমিক স্ট্যাবিলাইজেশন ফান্ড"), 1.00]],
+  gap: 1.5, gapGdp: .4, target: [4.4, 4.5],
+  war: [L2("Higher international crude prices", "আন্তর্জাতিক বাজারে অপরিশোধিত তেলের দাম বৃদ্ধি"), L2("Extra fuel subsidy needed", "জ্বালানিতে অতিরিক্ত ভর্তুকি"), L2("Costlier fertiliser production and imports", "সার উৎপাদন ও আমদানির খরচ বৃদ্ধি"),
+    L2("Lower dividends from state oil companies", "সরকারি তেল কোম্পানি থেকে কম ডিভিডেন্ড"), L2("Revenue lost from fuel tax cuts", "জ্বালানির কর কমানোয় রাজস্ব ক্ষতি")],
+  capex: [[L2("Capital transfers to states", "রাজ্যগুলিকে মূলধনী অর্থ"), 53.9], [L2("Railways", "রেলওয়ে"), 28.2], [L2("Defence", "প্রতিরক্ষা"), 2.4], [L2("Roads & highways", "সড়ক ও মহাসড়ক"), -1.2]],
+  capexNote: L2("About 90% of the rise in capex came from railways and transfers to states.", "মূলধনী ব্যয় বৃদ্ধির প্রায় ৯০% এসেছে রেলওয়ে ও রাজ্যগুলিকে অর্থ প্রদান থেকে।"),
+  sectors: [[L2("Railways", "রেলওয়ে"), ["RVNL", "IRCON", "RAILTEL", "IRFC"], L2("pressure on new projects and funding", "নতুন প্রকল্প ও অর্থায়নে চাপ"), "rail"],
+    [L2("Infrastructure", "পরিকাঠামো"), ["LT", "NCC", "HCC"], L2("fewer new orders", "নতুন অর্ডার কমার আশঙ্কা"), "infra"], [L2("Roads & highways", "সড়ক ও মহাসড়ক"), ["KNRCON", "PNCINFRA"], L2("fewer tenders", "টেন্ডার কমার আশঙ্কা"), "road"],
+    [L2("Defence", "প্রতিরক্ষা"), ["HAL", "BEL", "BDL"], L2("slower new government orders", "নতুন সরকারি বরাতে প্রভাব"), "def"], [L2("Capital goods", "ক্যাপিটাল গুডস"), ["BHEL", "SIEMENS", "ABB"], L2("pressure on capital investment", "মূলধনী বিনিয়োগে চাপ"), "cap"],
+    [L2("Cement", "সিমেন্ট"), ["ULTRACEMCO", "ACC", "AMBUJACEM"], L2("weaker construction demand", "নির্মাণনির্ভর চাহিদায় চাপ"), "cem"], [L2("Construction equipment", "নির্মাণ যন্ত্র"), ["ACE", "BEML"], L2("lower machinery demand", "যন্ত্রপাতির চাহিদায় প্রভাব"), "ce"]],
+  relief: [L2("The government may not need extra borrowing beyond plan.", "সরকারকে পরিকল্পনার বাইরে অতিরিক্ত ঋণ নিতে না-ও হতে পারে।"), L2("₹2.7 lakh crore has come into PPF and other small savings schemes — about 55% more than last year.", "PPF ও অন্যান্য স্মল সেভিংসে ₹২.৭ লক্ষ কোটি জমা — গত বছরের চেয়ে প্রায় ৫৫% বেশি।"),
+    L2("10-year G-sec yield was 7.31% on 30 Nov; ICRA expects 7.25–7.40% in the short term.", "৩০ নভেম্বর ১০ বছরের বন্ড ইল্ড ছিল ৭.৩১%; ICRA-র অনুমান স্বল্পমেয়াদে ৭.২৫–৭.৪০%।"), L2("Without extra borrowing, pressure on interest rates and liquidity stays limited.", "অতিরিক্ত ঋণ না লাগলে সুদ ও তারল্যের উপর চাপ সীমিত থাকবে।")],
+  lessons: [L2("GDP growth does not mean every sector does well.", "GDP বাড়লেই সব সেক্টর ভালো করবে, এমন নয়।"), L2("Follow where the government is spending.", "সরকার কোথায় টাকা খরচ করছে বুঝুন।"), L2("Lower government spending can hit related companies' future earnings.", "সরকারি ব্যয় কমলে সংশ্লিষ্ট কোম্পানির আয় ও মুনাফা প্রভাবিত হয়।"),
+    L2("Policy hints at the next sector rotation.", "সরকারি নীতি থেকে ভবিষ্যৎ সেক্টর রোটেশনের ধারণা পাওয়া যায়।"), L2("Use macro analysis alongside technical analysis.", "টেকনিক্যালের পাশাপাশি ম্যাক্রো বিশ্লেষণ জরুরি।")],
+  chain: L2("Government spending → new corporate orders → higher revenue → higher profit → better valuation.", "সরকারি ব্যয় → নতুন কর্পোরেট অর্ডার → রাজস্ব বৃদ্ধি → মুনাফা বৃদ্ধি → মূল্যায়নে ইতিবাচক প্রভাব।")};
+function L2(en, bn) { return {en, bn}; }
+const FISC = {scen: "cut"};
+const lc = v => "₹" + num(v, 2) + " " + Ws("lakh cr", "লক্ষ কোটি");
+function hbar(rows, fmt, max) {  // rows [[label, value, note?]]
+  const m = max || Math.max(...rows.map(r => Math.abs(r[1])));
+  return rows.map(([l, v, n]) => `<div class="bdrow"><div class="bdn" title="${esc(ws(l))}">${ws(l)}${n ? ` <small class="ev-t">${typeof n === "object" ? ws(n) : ""}</small>` : ""}</div><div class="bdb"><i style="width:${Math.max(2, Math.abs(v) / m * 100)}%;${v < 0 ? "background:var(--dn)" : ""}"></i></div><div class="bdv ${v < 0 ? "dn" : ""}">${fmt(v)}</div></div>`).join("");
+}
+function fiscalView() {
+  const R = RPT, P = (D.eco && D.eco.countries.IN.pulse) || {}, pr = id => (D.prices || []).find(p => p.id === id);
+  const fd = P.fisc, rv = P.rev, sp = P.spend, y = P.y10, br = pr("brent");
+  const stressT = R.stress.reduce((s, x) => s + x[1], 0), offT = R.offsets.reduce((s, x) => s + x[1], 0);
+  const stat = (ok, t) => `<span class="fst ${ok === true ? "back" : ok === false ? "dn-b" : "ph-warn"}">${t}</span>`;
+  const mon = [
+    [Ws("Fiscal deficit, Apr to date", "রাজকোষ ঘাটতি, এপ্রিল থেকে"), lc(9.5) + " (Oct)", fd ? lc(-fd.v / 1e5) + ` <small class="ev-t">${perL(fd.r)}</small>` : "—", fd ? (fd.r > "2026-10" ? stat(null, Ws("new month — compare", "নতুন মাস — তুলনা করুন")) : stat(true, Ws("matches report", "রিপোর্টের সাথে মিলছে"))) : "", "government-budget-value"],
+    [Ws("Govt. revenue, Apr to date", "সরকারি আয়, এপ্রিল থেকে"), lc(18.7) + " " + Ws("(revenue receipts)", "(রাজস্ব আয়)"), rv ? lc(rv.v / 1e5) + ` <small class="ev-t">${Ws("total receipts", "মোট আয়")} · ${perL(rv.r)}</small>` : "—", "", "government-revenues"],
+    [Ws("Govt. spending, Apr to date", "সরকারি খরচ, এপ্রিল থেকে"), lc(29.0) + " " + Ws("(revenue + capex)", "(রাজস্ব + মূলধনী)"), sp ? lc(sp.v / 1e5) + ` <small class="ev-t">${perL(sp.r)}</small>` : "—", "", "fiscal-expenditure"],
+    [Ws("10-year G-sec yield", "১০ বছরের বন্ড ইল্ড"), "7.31% → ICRA 7.25–7.40%", y ? num(y.v, 2) + `% <small class="ev-t">${y.r}</small>` : "—", y ? (y.v < 7.25 ? stat(true, Ws("below range — easing", "সীমার নিচে — স্বস্তি")) : y.v <= 7.40 ? stat(true, Ws("inside ICRA range", "ICRA সীমার মধ্যে")) : stat(false, Ws("above range — stress", "সীমার উপরে — চাপ"))) : "", "government-bond-yield"],
+    [Ws("Brent crude (subsidy pressure)", "ব্রেন্ট ক্রুড (ভর্তুকির চাপ)"), Ws("high — war in West Asia", "উঁচু — পশ্চিম এশিয়ায় যুদ্ধ"), br ? "$" + num(br.price, 2) + ` <small class="${br.pct >= 0 ? "up" : "dn"}">${br.pct >= 0 ? "▲" : "▼"} ${num(Math.abs(br.pct), 2)}%</small>` : "—", br ? (br.price > 85 ? stat(false, Ws("subsidy bill rising", "ভর্তুকি বাড়ছে")) : br.price < 70 ? stat(true, Ws("relief", "স্বস্তি")) : stat(null, Ws("watch", "নজর"))) : "", "brent-crude-oil"]];
+  const scen = FISC.scen === "cut" ? {t: Ws("Scenario 1 — government cuts capex", "পরিস্থিতি ১ — সরকার Capex কমালে"), pts: [Ws("New infrastructure projects slow down", "নতুন পরিকাঠামো প্রকল্পের গতি কমতে পারে"), Ws("Fewer government tenders and new orders", "সরকারি টেন্ডার ও নতুন অর্ডার কমতে পারে"), Ws("Future revenue of rail, defence and construction firms under pressure", "রেল, প্রতিরক্ষা ও নির্মাণ সংস্থার ভবিষ্যৎ আয়ে চাপ"), Ws("Valuations of these companies can fall", "এই কোম্পানিগুলোর মূল্যায়নে চাপ")], tone: "dn"}
+    : {t: Ws("Scenario 2 — capex kept unchanged", "পরিস্থিতি ২ — Capex অপরিবর্তিত রাখলে"), pts: [Ws("Infrastructure build-out keeps its pace", "পরিকাঠামো উন্নয়নের গতি বজায় থাকবে"), Ws("Order flow continues for project-linked companies", "সরকারি প্রকল্পনির্ভর কোম্পানির বৃদ্ধি বজায় থাকবে"), Ws("Other revenue-spending areas (subsidies, schemes) get squeezed", "অন্যান্য রাজস্ব ব্যয়নির্ভর খাতে চাপ")], tone: "up"};
+  const nse = s => `<a class="tlink" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(s)}" target="_blank" rel="noopener">${s}</a>`;
+  const TE = s => `https://tradingeconomics.com/${s.startsWith("brent") ? "commodity/brent-crude-oil" : "india/" + s}`;
+  return `<div class="card esum"><div class="sh">🏛 ${ws(R.title)}</div><p class="ev-t" style="margin:2px 0 8px">${ws(R.src)}</p>
+  <div class="ekpis"><div class="ekpi"><small>${Ws("Deficit Apr–Oct 2026", "ঘাটতি এপ্রিল–অক্টো ২০২৬")}</small><b>${lc(9.5)}</b><span class="dn">▲ ${R.defGrowth}% YoY</span></div>
+  <div class="ekpi"><small>${Ws("Full-year target used", "বার্ষিক লক্ষ্যের ব্যবহার")}</small><b>${R.targetUsed}%</b><span class="mut">${Ws("in 7 of 12 months", "১২-র মধ্যে ৭ মাসে")}</span></div>
+  <div class="ekpi"><small>${Ws("Possible overshoot", "সম্ভাব্য অতিরিক্ত ঘাটতি")}</small><b class="dn">${lc(R.gap)}</b><span class="mut">≈ ${R.gapGdp}% ${Ws("of GDP", "GDP-র")}</span></div>
+  <div class="ekpi"><small>${Ws("Likely full-year deficit", "সম্ভাব্য বার্ষিক ঘাটতি")}</small><b>${R.target[0]}–${R.target[1]}%</b><span class="mut">${Ws("of GDP, if other spending is cut", "GDP-র, অন্য ব্যয় কমালে")}</span></div></div>
+  <div class="tprog"><div style="width:${R.targetUsed}%"></div><span>${R.targetUsed}% ${Ws("of target used", "লক্ষ্য ব্যবহৃত")}</span><i style="left:${7 / 12 * 100}%" title="${Ws("normal pace (7/12)", "স্বাভাবিক গতি (৭/১২)")}"></i></div>
+  <p class="ev-t">${Ws("The marker shows the normal pace (7 of 12 months = 58%). Being slightly under it hides the subsidy and tax pressure still to come.", "চিহ্নটি স্বাভাবিক গতি (১২-র মধ্যে ৭ মাস = ৫৮%)। সামান্য নিচে থাকলেও সামনে ভর্তুকি ও করের চাপ বাকি।")}</p></div>
+
+  <div class="card" style="overflow-x:auto"><div class="sh">📡 ${Ws("Live monitor — report vs latest data", "লাইভ মনিটর — রিপোর্ট বনাম সর্বশেষ ডেটা")}</div><table class="hist"><thead><tr><th></th><th>${Ws("Report", "রিপোর্ট")}</th><th>${Ws("Latest", "সর্বশেষ")}</th><th></th></tr></thead><tbody>${mon.map(([n, a, b, st, l]) => `<tr><td><a class="tlink" href="${TE(l)}" target="_blank" rel="noopener">${n} ↗</a></td><td>${a}</td><td><b>${b}</b></td><td>${st}</td></tr>`).join("")}</tbody></table>
+  <div class="upd">${Ws("Latest values update automatically (Trading Economics, hourly). The November fiscal data comes out around 31 December — check whether the deficit keeps growing faster than last year.", "সর্বশেষ মান স্বয়ংক্রিয়ভাবে আপডেট হয় (Trading Economics, প্রতি ঘণ্টায়)। নভেম্বরের রাজকোষ ডেটা আসবে ৩১ ডিসেম্বরের কাছাকাছি — ঘাটতি গত বছরের চেয়ে দ্রুত বাড়ছে কিনা দেখুন।")}</div></div>
+
+  <div class="egrid">
+  <div class="card ecard"><div class="sh">💸 ${Ws("Income vs spending (Apr–Oct 2026)", "আয় বনাম ব্যয় (এপ্রিল–অক্টো ২০২৬)")}</div>${hbar(R.flows.map(([l, v, g]) => [l, v, L2(`+${g}% YoY`, `+${g}% YoY`)]), v => lc(v))}
+  <p class="ev-t">${Ws("Spending (revenue +9.6%, capex +14.1%) is rising faster than income (+5.9%) — that is why the gap widens.", "ব্যয় (রাজস্ব +৯.৬%, মূলধনী +১৪.১%) আয়ের (+৫.৯%) চেয়ে দ্রুত বাড়ছে — তাই ঘাটতি বাড়ছে।")}</p></div>
+  <div class="card ecard"><div class="sh">🧾 ${Ws("Tax collection growth", "কর আদায়ের বৃদ্ধি")} <small class="ev-t">${Ws("total ₹22.8 lakh cr, +7.8%", "মোট ₹২২.৮ লক্ষ কোটি, +৭.৮%")}</small></div>${hbar(R.taxes, v => (v > 0 ? "+" : "") + num(v, 1) + "%")}
+  <p class="ev-t">${Ws("Tax income may fall up to ₹1 lakh cr short of the budget target.", "বাজেটের লক্ষ্যের তুলনায় কর আদায় ₹১ লক্ষ কোটি পর্যন্ত কম হতে পারে।")}</p></div>
+  <div class="card ecard"><div class="sh">⚠️ ${Ws("Extra pressure on the budget", "বাজেটের উপর অতিরিক্ত চাপ")}</div>${hbar(R.stress, v => lc(v))}
+  <div class="bdrow"><div class="bdn"><b>${Ws("Total pressure", "মোট চাপ")}</b></div><div></div><div class="bdv dn">${lc(stressT)}</div></div>
+  ${R.offsets.map(([l, v]) => `<div class="bdrow"><div class="bdn">− ${ws(l)}</div><div></div><div class="bdv up">−${lc(v)}</div></div>`).join("")}
+  <div class="bdrow"><div class="bdn"><b>${Ws("Remaining gap", "অবশিষ্ট ঘাটতি")}</b></div><div></div><div class="bdv dn"><b>${lc(stressT - offT)}</b> <small class="ev-t">≈ ${R.gapGdp}% GDP</small></div></div></div>
+  <div class="card ecard"><div class="sh">🌍 ${Ws("How the West Asia war hits the budget", "পশ্চিম এশিয়ার যুদ্ধ বাজেটে কীভাবে প্রভাব ফেলছে")}</div><ul class="eanal">${R.war.map(x => `<li>${ws(x)}</li>`).join("")}</ul></div>
+  <div class="card ecard"><div class="sh">🏗 ${Ws("Where government capex is growing", "কোথায় সরকারি মূলধনী ব্যয় বাড়ছে")}</div>${hbar(R.capex, v => (v > 0 ? "+" : "") + num(v, 1) + "%")}<p class="ev-t">${ws(R.capexNote)}</p></div>
+  <div class="card ecard"><div class="sh">🛡 ${Ws("Relief for markets", "বাজারের জন্য স্বস্তি")}</div><ul class="eanal">${R.relief.map(x => `<li class="ppos">${ws(x)}</li>`).join("")}</ul></div></div>
+
+  <div class="card"><div class="erow"><div class="sh" style="margin:0">🔀 ${Ws("Two paths for the government", "সরকারের সামনে দুটি পথ")}</div><div class="chips" style="margin:0"><button class="chip" aria-pressed="${FISC.scen === "cut"}" data-fisc="cut">${Ws("Capex cut", "Capex কমালে")}</button><button class="chip" aria-pressed="${FISC.scen === "keep"}" data-fisc="keep">${Ws("Capex kept", "Capex রাখলে")}</button></div></div>
+  <div class="citem ${scen.tone === "dn" ? "cneg" : "cpos"}"><b>${scen.t}</b><ul class="eanal">${scen.pts.map(x => `<li>${x}</li>`).join("")}</ul></div></div>
+
+  <div class="card" style="overflow-x:auto"><div class="sh">📉 ${Ws("Sectors to watch if capex is cut", "Capex কমালে যে সেক্টরে নজর রাখবেন")}</div><table class="hist"><thead><tr><th>${Ws("Sector", "সেক্টর")}</th><th>${Ws("Companies", "কোম্পানি")}</th><th>${Ws("Possible impact", "সম্ভাব্য প্রভাব")}</th></tr></thead><tbody>${R.sectors.map(([s, st, im]) => `<tr><td><b>${ws(s)}</b></td><td>${st.map(nse).join(", ")}</td><td class="dn">${ws(im)}</td></tr>`).join("")}</tbody></table>
+  <p class="ev-t">${Ws("Actual impact depends on each company's dependence on government orders, its current order book and private-sector demand. Tap a name for its NSE quote.", "প্রভাব নির্ভর করবে সরকারি অর্ডারে নির্ভরতা, বর্তমান অর্ডার বুক ও বেসরকারি চাহিদার উপর। NSE দর দেখতে নাম চাপুন।")}</p></div>
+
+  <div class="card"><div class="sh">👀 ${Ws("Trader's watchlist", "ট্রেডারের নজর তালিকা")}</div><div class="wlist">${[[Ws("Monthly fiscal deficit", "মাসিক রাজকোষ ঘাটতি"), TE("government-budget-value")], [Ws("Govt. capex growth", "সরকারি capex বৃদ্ধি"), TE("fiscal-expenditure")], [Ws("Crude oil price", "ক্রুড তেলের দাম"), TE("brent-crude-oil")], [Ws("India 10Y bond yield", "১০ বছরের বন্ড ইল্ড"), TE("government-bond-yield")],
+    [Ws("Order inflow of PSU firms", "সরকারি সংস্থার নতুন অর্ডার"), ""], [Ws("Number of new govt. tenders", "নতুন সরকারি টেন্ডার"), ""], [Ws("Fertiliser & fuel subsidy", "সার ও জ্বালানি ভর্তুকি"), ""], [Ws("Quarterly management commentary", "ত্রৈমাসিক ম্যানেজমেন্ট মন্তব্য"), ""], [Ws("Sector allocations in the Union Budget (1 Feb)", "কেন্দ্রীয় বাজেটে বরাদ্দ (১ ফেব্রুয়ারি)"), ""]]
+    .map(([t, u]) => `<div>${u ? `<a class="tlink" href="${u}" target="_blank" rel="noopener">${t} ↗</a> <span class="badge live">${Ws("tracked", "ট্র্যাক হচ্ছে")}</span>` : t}</div>`).join("")}</div></div>
+
+  <div class="card concl"><div class="sh">🎯 ${Ws("Key message for retail traders", "রিটেল ট্রেডারদের জন্য বার্তা")}</div><ul class="eanal">${R.lessons.map(x => `<li>${ws(x)}</li>`).join("")}</ul>
+  <div class="citem cpos"><b>${ws(R.chain)}</b></div><p class="ev-t">${Ws("A regular trader sees the price move on the chart; a skilled trader also understands the economic reason behind it. For study, not investment advice.", "একজন সাধারণ ট্রেডার চার্টে দামের পরিবর্তন দেখেন; দক্ষ ট্রেডার তার পিছনের অর্থনৈতিক কারণও বোঝেন। পড়াশোনার জন্য, বিনিয়োগ পরামর্শ নয়।")}</p></div>`;
+}
+
 function ecoView() {
   const E = D.eco;
   if (!E) return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2><div class="empty">${Ws("Economic data is loading for the first time…", "প্রথমবার অর্থনৈতিক ডেটা লোড হচ্ছে…")}</div>`;
-  const tabs = `<div class="chips etabs"><button class="chip" aria-pressed="${ECO.view === "country"}" data-eco-v="country">🏳️ ${Ws("Country", "দেশ")}</button><button class="chip" aria-pressed="${ECO.view === "compare"}" data-eco-v="compare">⚖️ ${Ws("Compare", "তুলনা")}</button><button class="chip" aria-pressed="${ECO.view === "trade"}" data-eco-v="trade">🇮🇳 ${Ws("Trade & BoP", "বাণিজ্য ও BoP")}</button><button class="chip" aria-pressed="${ECO.view === "pulse"}" data-eco-v="pulse">📡 ${Ws("India pulse", "ভারতের নাড়ি")}</button></div>`;
+  const tabs = `<div class="chips etabs"><button class="chip" aria-pressed="${ECO.view === "country"}" data-eco-v="country">🏳️ ${Ws("Country", "দেশ")}</button><button class="chip" aria-pressed="${ECO.view === "compare"}" data-eco-v="compare">⚖️ ${Ws("Compare", "তুলনা")}</button><button class="chip" aria-pressed="${ECO.view === "trade"}" data-eco-v="trade">🇮🇳 ${Ws("Trade & BoP", "বাণিজ্য ও BoP")}</button><button class="chip" aria-pressed="${ECO.view === "pulse"}" data-eco-v="pulse">📡 ${Ws("India pulse", "ভারতের নাড়ি")}</button><button class="chip" aria-pressed="${ECO.view === "fiscal"}" data-eco-v="fiscal">🏛 ${Ws("Fiscal report", "রাজকোষ রিপোর্ট")}</button></div>`;
+  if (ECO.view === "fiscal") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${fiscalView()}`;
   if (ECO.view === "pulse") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${pulseView()}${conclusionBox(cPulse(), {en: "Conclusion — India pulse", bn: "সিদ্ধান্ত — ভারতের নাড়ি"})}`;
   if (ECO.view === "compare") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${compareView()}${conclusionBox(cCompare(), {en: "Conclusion — what the comparison means for India", bn: "সিদ্ধান্ত — তুলনা ভারতের জন্য কী বোঝায়"})}`;
   if (ECO.view === "trade") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${tradeView()}${conclusionBox(cTrade(), {en: "Conclusion — trade & balance of payments", bn: "সিদ্ধান্ত — বাণিজ্য ও লেনদেন ভারসাম্য"})}`;
@@ -1051,6 +1139,7 @@ document.addEventListener("click", e => {
     const u = URL.createObjectURL(new Blob([csv], {type: "text/csv"})), l = document.createElement("a"); l.href = u; l.download = "macrolens-signal-records.csv"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return; }
   if (t.dataset.fs) { const [k, v] = t.dataset.fs.split("|"); FS[k] = v; render(); return; }
   if (t.dataset.ecoC) { ECO.c = t.dataset.ecoC; ECO.view = "country"; render(); return; }
+  if (t.dataset.fisc) { FISC.scen = t.dataset.fisc; render(); return; }
   if (t.dataset.ecoV) { ECO.view = t.dataset.ecoV; render(); return; }
   if (t.dataset.ecoSel) { const k = t.dataset.ecoSel; ECO.sel = ECO.sel.includes(k) ? ECO.sel.filter(x => x !== k) : [...ECO.sel, k]; if (!ECO.sel.length) ECO.sel = [k]; render(); return; }
   if (t.dataset.futre) { reloadFut(true); return; }
