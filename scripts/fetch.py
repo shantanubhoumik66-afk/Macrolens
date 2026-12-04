@@ -223,6 +223,25 @@ def fetch_data():
         if isinstance(v, dict) and "value" in v:
             items.append({"id": "rbi_" + k, "value": v["value"], "prev": v.get("prev"), "date": MANUAL["rbi"]["asof"],
                           "unit": "%", "hist": v.get("hist", []), "url": "https://www.rbi.org.in/", "src": "RBI", "manual": True})
+    # after a policy meeting, pick up the new repo rate automatically if the manual value is now out of date
+    try:
+        if not FAST or NOW.astimezone(IST).date().isoformat() in MANUAL["rbi_decisions"]:
+            h = get("https://tradingeconomics.com/india/interest-rate", timeout=25).decode("utf-8", "ignore")
+            md = re.search(r'<meta id="metaDesc" name="description" content="([^"]+)"', h)
+            mv = md and re.search(r"(?:to|at)\s+(\d+(?:\.\d+)?)\s*(?:%|percent)", md.group(1))
+            if mv:
+                tv = float(mv.group(1))
+                if 2 <= tv <= 12 and abs(tv - MANUAL["rbi"]["repo"]["value"]) > 1e-9:
+                    for itm in items:
+                        if itm["id"] in ("rbi_repo", "rbi_sdf", "rbi_msf"):
+                            nv = round(tv + {"rbi_repo": 0, "rbi_sdf": -.25, "rbi_msf": .25}[itm["id"]], 2)
+                            itm.update({"prev": itm["value"], "value": nv, "date": NOW.astimezone(IST).date().isoformat(), "hist": (itm["hist"] + [nv])[-10:],
+                                        "src": "Trading Economics (auto)", "url": "https://tradingeconomics.com/india/interest-rate", "manual": False})
+                    MANUAL["rbi"]["repo"]["value"] = tv
+                    bad("rbi:auto", f"repo rate picked up from Trading Economics: {tv}% — update scripts/manual.json")
+            ok("rbi:check")
+    except Exception as e:
+        bad("rbi:check", e)
     te = fetch_te(prev_pub)
     for iid, it in te.items():
         if iid == "india_cpi_te":
