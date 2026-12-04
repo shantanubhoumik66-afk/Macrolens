@@ -62,7 +62,9 @@ async function load() {
   if (n.value) { D.news = n.value.items; }
   if (s.value) { D.status = s.value; }
   D.checked = new Date().toISOString();
+  if (D.live && D.live.ok) applyLive(D.live);
   render();
+  if (!D.live) pollLive();
 }
 
 
@@ -725,8 +727,9 @@ function periodEnd(k) {  // last day the figure covers
 const perTxt = k => !k ? "—" : /^\d{4}-\d{2}-\d{2}/.test(k) ? fmtT(k.slice(0, 10) + "T06:00:00Z", {day: "numeric", month: "short", year: "numeric"}) : /^\d{4}-Q\d$/.test(k) ? QM[+k.slice(-1) - 1] + " " + k.slice(0, 4) : /^\d{4}-\d{2}$/.test(k) ? MON3[+k.slice(5, 7) - 1] + " " + k.slice(0, 4) : k;
 function nextDue(r) {
   if (r.f === "m" && /^\d{4}-\d{2}$/.test(r.k) && r.c === "IN" && DUE_IN[r.id]) {
-    const n = _ym(r.k, 1), dd = DUE_IN[r.id], y = +n.slice(0, 4), m = +n.slice(5, 7), last = new Date(y, m, 0).getDate();
-    return {k: _ym(r.k, 1), d: new Date(y, m - 1 + (r.id === "fisc" || r.id === "rev" || r.id === "spend" ? 1 : 0), Math.min(dd, last))};
+    // figures for month n come out in the month after n (the fiscal accounts on its last day)
+    const n = _ym(r.k, 1), dd = DUE_IN[r.id], y = +n.slice(0, 4), m = +n.slice(5, 7), fis = r.id === "fisc" || r.id === "rev" || r.id === "spend";
+    return {k: n, d: fis ? new Date(y, m + 1, 0) : new Date(y, m, Math.min(dd, new Date(y, m + 1, 0).getDate()))};
   }
   if (r.f === "m" && /^\d{4}-\d{2}$/.test(r.k)) return {k: _ym(r.k, 1)};
   if (r.f === "q" && /^\d{4}-Q\d$/.test(r.k)) { const y = +r.k.slice(0, 4), q = +r.k.slice(-1); return {k: q === 4 ? `${y + 1}-Q1` : `${y}-Q${q + 1}`}; }
@@ -785,11 +788,73 @@ function statusView() {
   <div class="note">${Ws("✓ = the latest release is as recent as normal for that indicator. ⚠ late = older than usual — the next release may be delayed or not picked up yet; tap the name to check the source. “Next” shows the next period due (with the usual release day for Indian data).", "✓ = সর্বশেষ প্রকাশ ওই সূচকের স্বাভাবিক সময়ের মধ্যে। ⚠ দেরি = স্বাভাবিকের চেয়ে পুরোনো — পরের প্রকাশ পিছিয়ে বা এখনও আসেনি; নাম চেপে উৎস দেখুন। “পরের” মানে পরবর্তী সময়কাল (ভারতের ডেটার জন্য সাধারণ প্রকাশের দিনসহ)।")}</div>`;
 }
 
+/* ---------------- live helper (free Cloudflare Worker): new releases within 1-2 minutes ---------------- */
+const LIVE_DEFAULT = "";  // filled in once the helper is set up
+const liveUrl = () => { try { return (localStorage.getItem("ml-live-url") || LIVE_DEFAULT).replace(/\/+$/, ""); } catch (e) { return LIVE_DEFAULT; } };
+const TE2P = {"Loan Growth": "loan", "Deposit Growth": "dep", "Interbank Rate": "ib", "Reverse Repo Rate": "rrr", "Cash Reserve Ratio": "crr", "Bank Lending Rate": "blr", "Money Supply M3": "m3",
+  "Services PMI": "spmi", "Composite PMI": "cpmi", "Manufacturing PMI": "mpmi", "Car Registrations": "cars", "Total Vehicle Sales": "veh", "Electricity Production": "elec", "Steel Production": "steel",
+  "Construction Output": "cons", "Capacity Utilization": "cu", "Business Confidence": "bconf", "Consumer Confidence": "cconf", "Retail Sales YoY": "retail", "Producer Prices Change": "wpi",
+  "WPI Fuel YoY": "wpif", "WPI Food Index YoY": "wpifood", "Food Inflation": "food", "Inflation Expectations": "infexp", "Inflation Rate": "cpi", "Interest Rate": "repo",
+  "Foreign Direct Investment": "fdi", "Capital Flows": "capf", "Remittances": "remit", "External Debt": "extdebt", "Gold Reserves": "gold", "Government Budget Value": "fisc",
+  "Government Revenues": "rev", "Fiscal Expenditure": "spend", "Industrial Production": "iip", "Manufacturing Production": "mfg"};
+const TE2E = {"GDP Annual Growth Rate": ["gdp", "q"], "Inflation Rate": ["cpi", "m"], "Core Inflation Rate": ["core", "m"], "Interest Rate": ["rate", "m"], "Unemployment Rate": ["unemp", "m"],
+  "Industrial Production": ["ip", "m"], "Exports YoY": ["exp", "m"], "Manufacturing PMI": ["pmi", "m"]};
+const LC = {india: "IN", "united-states": "US", china: "CN", japan: "JP"};
+const tePer = (ref, f) => { const m = /^([A-Z][a-z]{2})\/(\d{2})$/.exec(ref || ""); if (!m) return null; const mo = MON3.indexOf(m[1]) + 1, y = 2000 + +m[2];
+  return f === "q" ? `${y}-Q${Math.floor((mo - 1) / 3) + 1}` : `${y}-${String(mo).padStart(2, "0")}`; };
+const tNum = s => { const v = parseFloat(String(s).replace(/,/g, "")); return isNaN(v) ? null : v; };
+function applyLive(L) {
+  if (!L || !L.countries || !D.eco) return 0;
+  let n = 0;
+  for (const [slug, rows] of Object.entries(L.countries)) {
+    const c = LC[slug], C = D.eco.countries[c]; if (!C) continue;
+    for (const [name, x] of Object.entries(rows)) {
+      const v = tNum(x.v), pv = tNum(x.p); if (v == null) continue;
+      if (c === "IN" && TE2P[name] && C.pulse) {  // India pulse rows
+        const P = C.pulse[TE2P[name]], per = tePer(x.r, "m");
+        if (P && per && (per > P.r || (per === P.r && P.v !== v))) { P.p = per > P.r ? P.v : pv ?? P.p; P.v = v; P.r = per; P.h = Object.assign(P.h || {}, {[per]: v}); P.live = x.at; n++; }
+      }
+      const e = TE2E[name];
+      if (e) {  // country charts
+        const per = tePer(x.r, e[1]), ser = C[e[1]][e[0]];
+        if (per && ser && ser.length) { const i = ser.findIndex(q => q[0] === per);
+          if (i < 0 && per > ser[ser.length - 1][0]) { ser.push([per, v]); n++; } else if (i >= 0 && ser[i][1] !== v) { ser[i][1] = v; n++; } }
+      }
+      if (c === "IN" && name === "Interest Rate" && D.data) {  // RBI policy rates in the Data tab
+        const repo = D.data.find(d => d.id === "rbi_repo");
+        if (repo && repo.value !== v) { const d0 = v - repo.value;
+          for (const d of D.data) if (/^rbi_(repo|sdf|msf)$/.test(d.id)) { d.prev = d.value; d.value = +(d.value + d0).toFixed(2); d.date = (x.at || "").slice(0, 10); d.src = "Trading Economics (live)"; }
+          n++; }
+      }
+    }
+  }
+  return n;
+}
+async function pollLive(manual) {
+  const u = liveUrl(); if (!u) return;
+  try {
+    const r = await fetch(u + "/latest", {cache: "no-store"}); if (!r.ok) throw new Error(r.status);
+    const L = await r.json(), isNew = D.live && L.updated && L.updated !== D.live.updated;
+    D.live = Object.assign(L, {ok: true, seen: new Date().toISOString()});
+    const n = applyLive(L);
+    if ((isNew && n) || manual) { for (const k in _cache) delete _cache[k]; render(); }
+    if (isNew && L.last && L.last.length) toast("⚡ " + Ws("New release", "নতুন প্রকাশ") + ": " + L.last.slice(0, 2).join(" · "));
+  } catch (e) { D.live = Object.assign(D.live || {}, {ok: false, err: String(e)}); if (manual) render(); }
+}
+setInterval(() => { if (!document.hidden) pollLive(); }, 60000);
+function liveCard() {
+  const u = liveUrl(), L = D.live, tm = t => t ? fmtT(t, {day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true}) : "—";
+  return `<div class="card"><div class="sh">⚡ ${Ws("Live helper (1–2 minute updates)", "লাইভ হেল্পার (১–২ মিনিটে আপডেট)")}</div>
+  ${u ? `<div class="srvt"><span>${Ws("Status", "অবস্থা")}: <b class="${L && L.ok ? "up" : "dn"}">${L ? (L.ok ? Ws("connected", "সংযুক্ত") : Ws("not reachable", "পৌঁছানো যাচ্ছে না")) : Ws("checking…", "দেখা হচ্ছে…")}</b></span><span>${Ws("last check", "শেষ চেক")}: <b>${tm(L && L.checked)}</b></span><span>${Ws("last new release", "শেষ নতুন প্রকাশ")}: <b>${tm(L && L.updated)}</b></span></div>
+    ${L && L.last && L.last.length ? `<p class="ev-t">${L.last.slice(0, 5).map(esc).join("<br>")}</p>` : ""}` : `<p class="ev-t">${Ws("Not set up yet. Paste your helper's address below.", "এখনও সেট আপ হয়নি। নিচে হেল্পারের ঠিকানা দিন।")}</p>`}
+  <div class="erow" style="margin-top:8px"><input class="search" id="liveUrl" placeholder="https://macrolens-live.yourname.workers.dev" value="${esc(u)}" style="margin:0"><button class="chip" data-livesave="1">${Ws("Save & test", "সেভ ও টেস্ট")}</button></div></div>`;
+}
+
 function ecoView() {
   const E = D.eco;
   if (!E) return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2><div class="empty">${Ws("Economic data is loading for the first time…", "প্রথমবার অর্থনৈতিক ডেটা লোড হচ্ছে…")}</div>`;
   const tabs = `<div class="chips etabs"><button class="chip" aria-pressed="${ECO.view === "country"}" data-eco-v="country">🏳️ ${Ws("Country", "দেশ")}</button><button class="chip" aria-pressed="${ECO.view === "compare"}" data-eco-v="compare">⚖️ ${Ws("Compare", "তুলনা")}</button><button class="chip" aria-pressed="${ECO.view === "trade"}" data-eco-v="trade">🇮🇳 ${Ws("Trade & BoP", "বাণিজ্য ও BoP")}</button><button class="chip" aria-pressed="${ECO.view === "pulse"}" data-eco-v="pulse">📡 ${Ws("India pulse", "ভারতের নাড়ি")}</button><button class="chip" aria-pressed="${ECO.view === "fiscal"}" data-eco-v="fiscal">🏛 ${Ws("Fiscal report", "রাজকোষ রিপোর্ট")}</button><button class="chip" aria-pressed="${ECO.view === "status"}" data-eco-v="status">📅 ${Ws("Data status", "ডেটা স্ট্যাটাস")}</button></div>`;
-  if (ECO.view === "status") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${statusView()}`;
+  if (ECO.view === "status") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${liveCard()}${statusView()}`;
   if (ECO.view === "fiscal") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${fiscalView()}`;
   if (ECO.view === "pulse") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${pulseView()}${conclusionBox(cPulse(), {en: "Conclusion — India pulse", bn: "সিদ্ধান্ত — ভারতের নাড়ি"})}`;
   if (ECO.view === "compare") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${compareView()}${conclusionBox(cCompare(), {en: "Conclusion — what the comparison means for India", bn: "সিদ্ধান্ত — তুলনা ভারতের জন্য কী বোঝায়"})}`;
@@ -1217,6 +1282,7 @@ document.addEventListener("click", e => {
     const u = URL.createObjectURL(new Blob([csv], {type: "text/csv"})), l = document.createElement("a"); l.href = u; l.download = "macrolens-signal-records.csv"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return; }
   if (t.dataset.fs) { const [k, v] = t.dataset.fs.split("|"); FS[k] = v; render(); return; }
   if (t.dataset.ecoC) { ECO.c = t.dataset.ecoC; ECO.view = "country"; render(); return; }
+  if (t.dataset.livesave) { const v = (document.getElementById("liveUrl").value || "").trim(); try { localStorage.setItem("ml-live-url", v); } catch (e) {} D.live = null; pollLive(true); return; }
   if (t.dataset.dst) { DST.c = t.dataset.dst; render(); return; }
   if (t.dataset.dslate) { DST.late = !DST.late; render(); return; }
   if (t.dataset.dsref) { t.disabled = true; t.textContent = "…"; J_BUST = Date.now(); load().then(() => { J_BUST = 0; toast(Ws("Data refreshed", "ডেটা রিফ্রেশ হয়েছে")); }); return; }
