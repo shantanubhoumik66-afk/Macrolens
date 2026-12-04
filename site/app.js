@@ -49,7 +49,8 @@ async function updateNow(btn) {
   location.replace(location.pathname + "?u=" + Date.now() + location.hash);
 }
 /* ---------------- loading ---------------- */
-async function j(f) { const r = await fetch(`data/${f}?t=${Math.floor(Date.now() / 300000)}`); if (!r.ok) throw new Error(f); return r.json(); }
+let J_BUST = 0;
+async function j(f) { const r = await fetch(`data/${f}?t=${J_BUST || Math.floor(Date.now() / 300000)}`, J_BUST ? {cache: "no-store"} : undefined); if (!r.ok) throw new Error(f); return r.json(); }
 async function load() {
   const [p, d, c, n, s, f, ec, tr] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json"), j("economy.json"), j("trade.json")]);
   if (f.value) D.fut = f.value;
@@ -60,6 +61,7 @@ async function load() {
   if (c.value) { D.cal = c.value.events.filter(e => EVENTS[e.id]); }
   if (n.value) { D.news = n.value.items; }
   if (s.value) { D.status = s.value; }
+  D.checked = new Date().toISOString();
   render();
 }
 
@@ -708,10 +710,86 @@ function fiscalView() {
   <div class="citem cpos"><b>${ws(R.chain)}</b></div><p class="ev-t">${Ws("A regular trader sees the price move on the chart; a skilled trader also understands the economic reason behind it. For study, not investment advice.", "একজন সাধারণ ট্রেডার চার্টে দামের পরিবর্তন দেখেন; দক্ষ ট্রেডার তার পিছনের অর্থনৈতিক কারণও বোঝেন। পড়াশোনার জন্য, বিনিয়োগ পরামর্শ নয়।")}</p></div>`;
 }
 
+/* ---------------- data status: every figure by release frequency ---------------- */
+const DST = {c: "all", late: false};
+const FREQ = [["d", {en: "Daily", bn: "দৈনিক"}, 4], ["w", {en: "Weekly", bn: "সাপ্তাহিক"}, 14], ["m", {en: "Monthly", bn: "মাসিক"}, 62], ["b", {en: "Every 2 months (RBI)", bn: "প্রতি ২ মাসে (RBI)"}, 80],
+  ["q", {en: "Quarterly", bn: "ত্রৈমাসিক"}, 125], ["y", {en: "Yearly", bn: "বার্ষিক"}, 540]];
+const DUE_IN = {cpi: 12, food: 12, wpi: 14, wpif: 14, wpifood: 14, exp: 15, imp: 15, bal: 15, mpmi: 1, spmi: 3, cpmi: 3, cars: 10, veh: 10, iip: 28, mfg: 28, cons: 28, elec: 20, steel: 20, fisc: 31, rev: 31, spend: 31, retail: 25};
+function periodEnd(k) {  // last day the figure covers
+  if (/^\d{4}-\d{2}-\d{2}/.test(k)) return new Date(k.slice(0, 10) + "T00:00:00");
+  if (/^\d{4}-Q\d$/.test(k)) { const q = +k.slice(-1); return new Date(+k.slice(0, 4), q * 3, 0); }
+  if (/^\d{4}-\d{2}$/.test(k)) return new Date(+k.slice(0, 4), +k.slice(5, 7), 0);
+  if (/^\d{4}$/.test(k)) return new Date(+k, 11, 31);
+  return null;
+}
+const perTxt = k => !k ? "—" : /^\d{4}-\d{2}-\d{2}/.test(k) ? fmtT(k.slice(0, 10) + "T06:00:00Z", {day: "numeric", month: "short", year: "numeric"}) : /^\d{4}-Q\d$/.test(k) ? QM[+k.slice(-1) - 1] + " " + k.slice(0, 4) : /^\d{4}-\d{2}$/.test(k) ? MON3[+k.slice(5, 7) - 1] + " " + k.slice(0, 4) : k;
+function nextDue(r) {
+  if (r.f === "m" && /^\d{4}-\d{2}$/.test(r.k) && r.c === "IN" && DUE_IN[r.id]) {
+    const n = _ym(r.k, 1), dd = DUE_IN[r.id], y = +n.slice(0, 4), m = +n.slice(5, 7), last = new Date(y, m, 0).getDate();
+    return {k: _ym(r.k, 1), d: new Date(y, m - 1 + (r.id === "fisc" || r.id === "rev" || r.id === "spend" ? 1 : 0), Math.min(dd, last))};
+  }
+  if (r.f === "m" && /^\d{4}-\d{2}$/.test(r.k)) return {k: _ym(r.k, 1)};
+  if (r.f === "q" && /^\d{4}-Q\d$/.test(r.k)) { const y = +r.k.slice(0, 4), q = +r.k.slice(-1); return {k: q === 4 ? `${y + 1}-Q1` : `${y}-Q${q + 1}`}; }
+  return null;
+}
+function statusRows() {
+  const rows = [], add = o => { if (o.v != null && o.k) rows.push(o); };
+  const fmtU = (v, u) => u === "%" || u === "percent" ? num(v, 2) + "%" : (PF[u] ? PF[u](v) : num(v, Math.abs(v) >= 1000 ? 0 : 2) + (u && u.length <= 4 ? " " + u : ""));
+  // daily market prices
+  for (const p of D.prices || []) add({f: "d", c: /nifty|vix|usdinr|inr/i.test(p.id) ? "IN" : "GL", id: p.id, n: L2(p.name, p.name), v: p.price, p: p.price - (p.chg || 0), u: p.unit || "", k: (D.upd.prices || "").slice(0, 10), url: "", fmt: v => num(v, 2) + (p.unit ? " " + p.unit : "")});
+  // India pulse (Trading Economics)
+  const P = (D.eco && D.eco.countries.IN.pulse) || {}, PNAME = Object.fromEntries(PULSE_G.flatMap(g => g[2].map(r => [r[0], [r[1], r[3]]])));
+  const PF2 = {y10: "d", ib: "d", dep: "w", m3: "w", repo: "b", cconf: "b", infexp: "b", gdebt: "y", gold: "q", extdebt: "q", remit: "q", capf: "q", cu: "q", bconf: "q"};
+  for (const [id, x] of Object.entries(P)) { const nm = PNAME[id]; if (!nm) continue;
+    add({f: PF2[id] || "m", c: "IN", id, n: nm[0], v: x.v, p: x.p, k: x.r, url: "https://tradingeconomics.com/india/" + nm[1], fmt: v => (PF[x.u] || (q => num(q, 2)))(v)}); }
+  // India trade & BoP
+  const T = D.trade;
+  if (T) { const lst = (a) => a && a.length ? [a[a.length - 1], a[a.length - 2]] : [];
+    for (const [id, a, f, n, sl] of [["exp", T.m.exp, "m", L2("Exports", "রপ্তানি"), "exports"], ["imp", T.m.imp, "m", L2("Imports", "আমদানি"), "imports"], ["bal", T.m.bal, "m", L2("Trade balance", "বাণিজ্য ব্যালান্স"), "balance-of-trade"],
+      ["ca", T.q.ca, "q", L2("Current account", "কারেন্ট অ্যাকাউন্ট"), "current-account"], ["res", T.w.res, "w", L2("Forex reserves", "বৈদেশিক মুদ্রার রিজার্ভ"), "foreign-exchange-reserves"]]) {
+      const [l, pv] = lst(a); if (l) add({f, c: "IN", id, n, v: l[1], p: pv && pv[1], k: l[0], url: "https://tradingeconomics.com/india/" + sl, fmt: bn$}); }
+    if (T.bd && T.bd.exp_cat) add({f: "y", c: "IN", id: "bd", n: L2("Exports & imports by product and country", "পণ্য ও দেশভিত্তিক রপ্তানি-আমদানি"), v: T.bd.exp_cat.total, p: null, k: String(T.bd.exp_cat.year), url: "https://tradingeconomics.com/india/exports-by-category", fmt: v => bn$(v) + " " + Ws("exports", "রপ্তানি")}); }
+  // US, China, Japan (and India GDP) from the country series
+  const KEYS = {gdp: "q", cpi: "m", core: "m", unemp: "m", ip: "m", exp: "m", rate: "m", pmi: "m", y10: "m"};
+  for (const c of ["IN", "US", "CN", "JP"]) { const C = D.eco && D.eco.countries[c]; if (!C) continue;
+    for (const [key, f] of Object.entries(KEYS)) { if (c === "IN" && key !== "gdp") continue;
+      const s = ecoSeries(C, key); if (s.length < 1) continue; const ind = ECO_IND.find(i => i[0] === key);
+      add({f: c === "US" && key === "rate" ? "b" : f, c, id: key, n: ind[3], v: s[s.length - 1][1], p: s.length > 1 ? s[s.length - 2][1] : null, k: s[s.length - 1][0], url: ecoLinks(c, key)[0][1], fmt: v => num(v, 2) + (ind[4].startsWith("%") ? "%" : "")}); }
+    const w = (C.a.NGDP_RPCH || []).filter(x => +x[0] <= yNow()); if (w.length) add({f: "y", c, id: "weo", n: L2("IMF outlook (GDP growth)", "IMF পূর্বাভাস (GDP বৃদ্ধি)"), v: w[w.length - 1][1], p: w.length > 1 ? w[w.length - 2][1] : null, k: w[w.length - 1][0], url: `https://www.imf.org/external/datamapper/NGDP_RPCH@WEO/${ECO_ISO[c]}`, fmt: v => num(v, 1) + "%"}); }
+  // weekly US / energy data from the Data tab
+  const WK = ["us_claims", "eia_crude", "eia_gas", "api_crude", "rig_count"];
+  for (const d of D.data || []) { if (!WK.includes(d.id) && !d.id.startsWith("cot_") && d.id !== "us_nfp" && d.id !== "us_10y2y") continue;
+    const nm = (DATA_INFO[d.id] && DATA_INFO[d.id].n) || L2(d.id, d.id);
+    add({f: d.id === "us_10y2y" ? "d" : d.id === "us_nfp" ? "m" : "w", c: "US", id: d.id, n: nm, v: d.value, p: d.prev, k: String(d.date || "").slice(0, 10), url: d.url || "", fmt: v => num(v, Math.abs(v) >= 100 ? 1 : 3) + (d.unit ? " " + d.unit : "")}); }
+  const now = new Date();
+  for (const r of rows) { const pe = periodEnd(r.k), lim = FREQ.find(f => f[0] === r.f)[2]; r.age = pe ? Math.floor((now - pe) / 864e5) : null; r.late = r.age != null && r.age > lim; r.nx = nextDue(r); }
+  return rows;
+}
+function statusView() {
+  const all = statusRows(), flag = {IN: "🇮🇳", US: "🇺🇸", CN: "🇨🇳", JP: "🇯🇵", GL: "🌐"};
+  const rows = all.filter(r => (DST.c === "all" || r.c === DST.c) && (!DST.late || r.late));
+  const nLate = all.filter(r => r.late).length, srv = [[Ws("Prices", "দাম"), D.upd.prices], [Ws("Economy", "অর্থনীতি"), D.eco && D.eco.updated], [Ws("Trade & BoP", "বাণিজ্য"), D.trade && D.trade.updated], [Ws("Weekly data", "সাপ্তাহিক ডেটা"), D.upd.data], [Ws("Futures", "ফিউচার"), D.fut && (D.fut.live_ts || D.fut.updated)]];
+  const tm = t => t ? fmtT(t, {day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true}) : "—";
+  const chip = (k, l) => `<button class="chip" aria-pressed="${DST.c === k}" data-dst="${k}">${l}</button>`;
+  return `<div class="card esum"><div class="erow"><div><div class="sh" style="margin:0">📅 ${Ws("Data status — every figure, current vs previous", "ডেটা স্ট্যাটাস — প্রতিটি সংখ্যা, বর্তমান বনাম আগের")}</div><small class="ev-t">${all.length} ${Ws("figures", "টি সংখ্যা")} · ${nLate ? `<span class="stale">${nLate} ${Ws("look late", "দেরিতে")}</span>` : `<span class="fresh">${Ws("all current", "সব সাম্প্রতিক")}</span>`} · ${Ws("you checked", "আপনি দেখেছেন")} ${tm(D.checked)}</small></div>
+  <button class="chip refbtn" data-dsref="1">↻ ${Ws("Refresh data", "ডেটা রিফ্রেশ")}</button></div>
+  <div class="srvt">${srv.map(([n, t]) => `<span>${n}: <b>${tm(t)}</b></span>`).join("")}</div>
+  <p class="ev-t" style="margin:4px 0 0">${Ws("The server collects new data every hour (futures every 5 minutes in market hours). Refresh loads the newest copy straight away.", "সার্ভার প্রতি ঘণ্টায় নতুন ডেটা আনে (বাজার চলাকালীন ফিউচার প্রতি ৫ মিনিটে)। রিফ্রেশ চাপলে সঙ্গে সঙ্গে সর্বশেষ কপি লোড হয়।")}</p></div>
+  <div class="chips">${chip("all", Ws("All", "সব"))}${chip("IN", "🇮🇳 " + Ws("India", "ভারত"))}${chip("US", "🇺🇸 US")}${chip("CN", "🇨🇳 " + Ws("China", "চীন"))}${chip("JP", "🇯🇵 " + Ws("Japan", "জাপান"))}${chip("GL", "🌐 " + Ws("Markets", "বাজার"))}<button class="chip" aria-pressed="${DST.late}" data-dslate="1">⚠ ${Ws("Only late", "শুধু দেরিতে")}</button></div>
+  ${FREQ.map(([f, name]) => { const rs = rows.filter(r => r.f === f); if (!rs.length) return "";
+    return `<div class="card" style="overflow-x:auto"><div class="sh">${ws(name)} <small class="ev-t">${rs.length}</small></div><table class="hist dst"><thead><tr><th>${Ws("Indicator", "সূচক")}</th><th>${Ws("Current", "বর্তমান")}</th><th>${Ws("Previous", "আগের")}</th><th>${Ws("Change", "পরিবর্তন")}</th><th>${Ws("Period", "সময়কাল")}</th><th>${Ws("Status", "অবস্থা")}</th></tr></thead><tbody>
+    ${rs.sort((a, b) => (a.c > b.c ? 1 : a.c < b.c ? -1 : 0)).map(r => { const d = r.p != null ? r.v - r.p : null;
+      return `<tr><td>${flag[r.c] || ""} ${r.url ? `<a class="tlink" href="${esc(r.url)}" target="_blank" rel="noopener">${ws(r.n)}</a>` : ws(r.n)}</td><td><b>${r.fmt(r.v)}</b></td><td>${r.p != null ? r.fmt(r.p) : "—"}</td>
+      <td class="${d > 0 ? "up" : d < 0 ? "dn" : "mut"}">${d == null ? "—" : (d > 0 ? "▲" : d < 0 ? "▼" : "•") + " " + num(Math.abs(d), Math.abs(d) >= 100 ? 0 : 2)}</td><td>${perTxt(r.k)}</td>
+      <td>${r.late ? `<span class="stale">⚠ ${Ws("late", "দেরি")}</span>` : `<span class="fresh">✓</span>`}${r.nx ? ` <small class="ev-t">${Ws("next", "পরের")}: ${perTxt(r.nx.k)}${r.nx.d ? " ~" + fmtT(r.nx.d.toISOString(), {day: "numeric", month: "short"}) : ""}</small>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`; }).join("")}
+  <div class="note">${Ws("✓ = the latest release is as recent as normal for that indicator. ⚠ late = older than usual — the next release may be delayed or not picked up yet; tap the name to check the source. “Next” shows the next period due (with the usual release day for Indian data).", "✓ = সর্বশেষ প্রকাশ ওই সূচকের স্বাভাবিক সময়ের মধ্যে। ⚠ দেরি = স্বাভাবিকের চেয়ে পুরোনো — পরের প্রকাশ পিছিয়ে বা এখনও আসেনি; নাম চেপে উৎস দেখুন। “পরের” মানে পরবর্তী সময়কাল (ভারতের ডেটার জন্য সাধারণ প্রকাশের দিনসহ)।")}</div>`;
+}
+
 function ecoView() {
   const E = D.eco;
   if (!E) return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2><div class="empty">${Ws("Economic data is loading for the first time…", "প্রথমবার অর্থনৈতিক ডেটা লোড হচ্ছে…")}</div>`;
-  const tabs = `<div class="chips etabs"><button class="chip" aria-pressed="${ECO.view === "country"}" data-eco-v="country">🏳️ ${Ws("Country", "দেশ")}</button><button class="chip" aria-pressed="${ECO.view === "compare"}" data-eco-v="compare">⚖️ ${Ws("Compare", "তুলনা")}</button><button class="chip" aria-pressed="${ECO.view === "trade"}" data-eco-v="trade">🇮🇳 ${Ws("Trade & BoP", "বাণিজ্য ও BoP")}</button><button class="chip" aria-pressed="${ECO.view === "pulse"}" data-eco-v="pulse">📡 ${Ws("India pulse", "ভারতের নাড়ি")}</button><button class="chip" aria-pressed="${ECO.view === "fiscal"}" data-eco-v="fiscal">🏛 ${Ws("Fiscal report", "রাজকোষ রিপোর্ট")}</button></div>`;
+  const tabs = `<div class="chips etabs"><button class="chip" aria-pressed="${ECO.view === "country"}" data-eco-v="country">🏳️ ${Ws("Country", "দেশ")}</button><button class="chip" aria-pressed="${ECO.view === "compare"}" data-eco-v="compare">⚖️ ${Ws("Compare", "তুলনা")}</button><button class="chip" aria-pressed="${ECO.view === "trade"}" data-eco-v="trade">🇮🇳 ${Ws("Trade & BoP", "বাণিজ্য ও BoP")}</button><button class="chip" aria-pressed="${ECO.view === "pulse"}" data-eco-v="pulse">📡 ${Ws("India pulse", "ভারতের নাড়ি")}</button><button class="chip" aria-pressed="${ECO.view === "fiscal"}" data-eco-v="fiscal">🏛 ${Ws("Fiscal report", "রাজকোষ রিপোর্ট")}</button><button class="chip" aria-pressed="${ECO.view === "status"}" data-eco-v="status">📅 ${Ws("Data status", "ডেটা স্ট্যাটাস")}</button></div>`;
+  if (ECO.view === "status") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${statusView()}`;
   if (ECO.view === "fiscal") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${fiscalView()}`;
   if (ECO.view === "pulse") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${pulseView()}${conclusionBox(cPulse(), {en: "Conclusion — India pulse", bn: "সিদ্ধান্ত — ভারতের নাড়ি"})}`;
   if (ECO.view === "compare") return `<h2>🌐 ${W("Economy view", "অর্থনীতি এক নজরে")}</h2>${tabs}${compareView()}${conclusionBox(cCompare(), {en: "Conclusion — what the comparison means for India", bn: "সিদ্ধান্ত — তুলনা ভারতের জন্য কী বোঝায়"})}`;
@@ -1139,6 +1217,9 @@ document.addEventListener("click", e => {
     const u = URL.createObjectURL(new Blob([csv], {type: "text/csv"})), l = document.createElement("a"); l.href = u; l.download = "macrolens-signal-records.csv"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return; }
   if (t.dataset.fs) { const [k, v] = t.dataset.fs.split("|"); FS[k] = v; render(); return; }
   if (t.dataset.ecoC) { ECO.c = t.dataset.ecoC; ECO.view = "country"; render(); return; }
+  if (t.dataset.dst) { DST.c = t.dataset.dst; render(); return; }
+  if (t.dataset.dslate) { DST.late = !DST.late; render(); return; }
+  if (t.dataset.dsref) { t.disabled = true; t.textContent = "…"; J_BUST = Date.now(); load().then(() => { J_BUST = 0; toast(Ws("Data refreshed", "ডেটা রিফ্রেশ হয়েছে")); }); return; }
   if (t.dataset.fisc) { FISC.scen = t.dataset.fisc; render(); return; }
   if (t.dataset.ecoV) { ECO.view = t.dataset.ecoV; render(); return; }
   if (t.dataset.ecoSel) { const k = t.dataset.ecoSel; ECO.sel = ECO.sel.includes(k) ? ECO.sel.filter(x => x !== k) : [...ECO.sel, k]; if (!ECO.sel.length) ECO.sel = [k]; render(); return; }
