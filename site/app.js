@@ -52,10 +52,11 @@ async function updateNow(btn) {
 let J_BUST = 0;
 async function j(f) { const r = await fetch(`data/${f}?t=${J_BUST || Math.floor(Date.now() / 300000)}`, J_BUST ? {cache: "no-store"} : undefined); if (!r.ok) throw new Error(f); return r.json(); }
 async function load() {
-  const [p, d, c, n, s, f, ec, tr] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json"), j("economy.json"), j("trade.json")]);
+  const [p, d, c, n, s, f, ec, tr, mt] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json"), j("economy.json"), j("trade.json"), j("metals.json")]);
   if (f.value) D.fut = f.value;
   if (ec.value) D.eco = ec.value;
   if (tr.value) D.trade = tr.value;
+  if (mt.value) D.met = mt.value;
   if (p.value) { D.prices = p.value.items; D.upd.prices = p.value.updated; }
   if (d.value) { D.data = d.value.items; D.upd.data = d.value.updated; }
   if (c.value) { D.cal = c.value.events.filter(e => EVENTS[e.id]); }
@@ -203,7 +204,7 @@ function ecoChart(pts, type, unit, label, d = 2) {
   const ticks = [hi - pad * .5, (hi + lo) / 2, lo + pad * .5].map(v => `<text x="${L - 4}" y="${Y(v) + 3}" class="fl" text-anchor="end">${num(v, Math.abs(v) >= 100 ? 0 : 1)}</text><line x1="${L}" x2="${W0 - Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="2 4"/>`).join("");
   const zero = lo < 0 && hi > 0 ? `<line x1="${L}" x2="${W0 - Rm}" y1="${Y(0)}" y2="${Y(0)}" stroke="#5b6680"/>` : "";
   const every = Math.ceil(pts.length / 7), lab = pts.map((p, i) => (i % every === (pts.length - 1) % every) ? `<text x="${X(i)}" y="${H0 - 8}" class="fl" text-anchor="middle">${esc(p.l)}</text>` : "").join("");
-  const tip = p => `<title>${esc(p.l)}: ${num(p.v, d)}${unit.startsWith("%") ? "%" : ""}${p.f ? " (IMF forecast)" : p.part ? " (so far)" : ""}</title>`;
+  const tip = p => `<title>${esc(p.l)}: ${num(p.v, d)}${unit.startsWith("%") ? "%" : ""}${p.f ? " (" + (p.fs || "IMF forecast") + ")" : p.part ? " (so far)" : ""}</title>`;
   let marks;
   if (type === "bar") marks = pts.map((p, i) => { const y0 = Y(Math.max(0, p.v)), h = Math.max(1, Math.abs(Y(p.v) - Y(0)));
     return `<rect x="${X(i) - bw / 2}" y="${p.v >= 0 ? y0 : Y(0)}" width="${bw}" height="${h}" rx="2" fill="${p.v >= 0 ? "var(--a1)" : "var(--dn)"}" opacity="${p.f || p.part ? .38 : .9}" ${p.f ? 'stroke="var(--a1)" stroke-dasharray="3 2"' : ""}>${tip(p)}</rect>`; }).join("");
@@ -1059,6 +1060,262 @@ function permNote() {
 setInterval(alertTick, 10000);
 
 /* ---------------- views ---------------- */
+
+/* ---------------- Metals fundamentals (5 conditions from the base-metals slide) ---------------- */
+const MET = {view: "sd", m: "cu", per: "y"};
+const MET_V = [["sd", "⚖️", {en: "1 · Supply & demand", bn: "১ · জোগান ও চাহিদা"}], ["mfg", "🏭", {en: "2 · Factories & construction", bn: "২ · কারখানা ও নির্মাণ"}],
+  ["ind", "🔋", {en: "3 · Industry trends", bn: "৩ · শিল্প প্রবণতা"}], ["macro", "🌍", {en: "4 · Global economy & jobs", bn: "৪ · বিশ্ব অর্থনীতি ও চাকরি"}],
+  ["geo", "🛡", {en: "5 · Geopolitics & reserves", bn: "৫ · ভূরাজনীতি ও মজুত"}]];
+const MET_N = {cu: {en: "Copper", bn: "তামা", mcx: "COPPER"}, al: {en: "Aluminium", bn: "অ্যালুমিনিয়াম", mcx: "ALUMINIUM"}, zn: {en: "Zinc", bn: "দস্তা", mcx: "ZINC"},
+  ni: {en: "Nickel", bn: "নিকেল", mcx: "NICKEL"}, pb: {en: "Lead", bn: "সিসা", mcx: "LEAD"}, sn: {en: "Tin", bn: "টিন"}, li: {en: "Lithium", bn: "লিথিয়াম"},
+  co: {en: "Cobalt", bn: "কোবাল্ট"}, fe: {en: "Iron ore", bn: "লৌহ আকরিক"}, st: {en: "Steel (China rebar)", bn: "ইস্পাত (চীন রিবার)"}};
+const MET_BASE = ["cu", "al", "zn", "ni", "pb", "sn"];
+const SRC = {
+  icsg: ["ICSG — copper forecast, 14 Oct 2026", "https://icsg.org/"], ilzsg: ["ILZSG — lead & zinc forecast, 19 Oct 2026", "https://www.ilzsg.org/"],
+  insg: ["INSG — nickel forecast, Oct 2026", "https://insg.org/"], wb: ["World Bank — Commodity Markets Outlook, Oct 2026", "https://www.worldbank.org/en/research/commodity-markets"],
+  iea: ["IEA — Global EV Outlook 2026", "https://www.iea.org/reports/global-ev-outlook-2026/executive-summary"], ieacm: ["IEA — Global Critical Minerals Outlook 2026", "https://www.iea.org/reports/global-critical-minerals-outlook-2026"],
+  imf: ["IMF — World Economic Outlook, Oct 2026", "https://www.imf.org/en/publications/weo/issues/2026/10/13/world-economic-outlook-october-2026"],
+  nbs: ["China NBS — fixed-asset investment Jan–Oct 2026", "https://www.stats.gov.cn/english/PressRelease/202611/t20261117_1965880.html"],
+  lith: ["Benchmark / Cochilco / Goldman lithium forecasts (Nov 2026)", "https://carboncredits.com/lithium-prices-fall-supply-risks-market-outlook-2027/"],
+  alu: ["Aluminium deficit forecasts (Macquarie, Goldman, CRU, WBMS)", "https://think.ing.com/articles/aluminium-deficit-persists-despite-easing-middle-east-tensions/"],
+  sp: ["S&P Global — copper mine output, LME Week Oct 2026", "https://www.spglobal.com/energy/en/news-research/latest-news/metals/102026-lme-week-copper-supply-struggles-to-keep-pace-with-electrification-demand"],
+  dc: ["Kpler — copper & AI data centres, Jul 2026", "https://www.kpler.com/zh/blog/copper-the-perfect-squeeze"],
+  cu232: ["ING — US copper import tariffs", "https://think.ing.com/articles/whats-next-for-us-copper-import-tariffs/"],
+  cnexp: ["China export-control suspension to 27 Jan 2027", "https://measuringpolicyvolatility.substack.com/p/critical-minerals-policy-2027-five"],
+  stock: ["US defence stockpile & Project Vault (Nov 2026)", "https://theoregongroup.substack.com/p/pentagons-stockpile-and-project-vault"],
+  cnres: ["China strategic mineral reserve rules (May 2026)", "https://www.roic.ai/news/china-accelerates-strategic-mineral-stockpiles-under-new-law-05-20-2026"],
+  inres: ["India's critical mineral stockpile plan", "https://discoveryalert.com/india-strategic-stockpile-critical-minerals-rare-earths/"],
+  steel: ["SteelOrbis — China property & steel, Nov 2026", "https://www.steelorbis.com/steel-news/latest-news/chinas-realestate-investments-fall-further-in-jan-oct-2026-new-construction-down244-1491410.htm"]};
+const srcL = (...ks) => `<div class="msrc">${Ws("Sources", "সূত্র")}: ${ks.map(k => `<a href="${SRC[k][1]}" target="_blank" rel="noopener">${esc(SRC[k][0])} ↗</a>`).join(" · ")}</div>`;
+/* research figures, collected 5 Dec 2026. kt = thousand tonnes; + surplus, − deficit */
+const MBAL = {
+  cu: {u: "kt", src: "icsg", y: [["2024", 71], ["2025", 419], ["2026", 104, 1], ["2027", 368, 1]],
+    g: [[{en: "Refined output", bn: "পরিশোধিত উৎপাদন"}, .4, 3.4], [{en: "Refined use", bn: "পরিশোধিত ব্যবহার"}, 1.5, 2.5], [{en: "Mine output", bn: "খনি উৎপাদন"}, 1.3, 3.1]],
+    why: L2("Smelters in Indonesia, India and the EU are adding refined metal faster than use grows, so the official balance shows a small surplus. But mines are the bottleneck: the 20 biggest miners produced 2.5% less in H1 2026 (lower ore grades, Grasberg, Kamoa-Kakula and El Teniente accidents), concentrate is short, and China uses about 59% of the world's copper.",
+      "ইন্দোনেশিয়া, ভারত ও ইউরোপে নতুন স্মেল্টার ব্যবহারের চেয়ে দ্রুত পরিশোধিত তামা যোগ করছে, তাই সরকারি হিসাবে ছোট উদ্বৃত্ত। কিন্তু খনিই বাধা: শীর্ষ ২০ খনি কোম্পানি H1 2026-এ ২.৫% কম উৎপাদন করেছে (আকরিকের মান কমা, Grasberg, Kamoa-Kakula ও El Teniente দুর্ঘটনা), কনসেনট্রেট কম, আর বিশ্বের তামার ~৫৯% চীন ব্যবহার করে।")},
+  al: {u: "kt", src: "alu", fc: [["WBMS (Q1 actual)", -364], ["Goldman", -720], ["Macquarie", -820], ["CRU", -1400], ["ING", -1800]],
+    why: L2("War in the Gulf (about 9% of world aluminium, ~20% outside China) shut or slowed smelters from March 2026 and blocked shipping through Hormuz. Every forecaster sees a 2026 deficit; the size depends on how fast Gulf smelters restart (EGA's Al Taweelah had 315 of 1,262 cells back by late August). China caps its own output at 45 Mt, so it cannot fill the gap.",
+      "উপসাগরে যুদ্ধ (বিশ্বের ~৯% অ্যালুমিনিয়াম, চীনের বাইরে ~২০%) মার্চ ২০২৬ থেকে স্মেল্টার বন্ধ/ধীর করেছে ও হরমুজ দিয়ে জাহাজ আটকেছে। সব পূর্বাভাসে ২০২৬-এ ঘাটতি; কত বড় তা নির্ভর করে উপসাগরের স্মেল্টার কত দ্রুত চালু হয় (EGA Al Taweelah-এ আগস্টের শেষে ১,২৬২-র মধ্যে ৩১৫ সেল চালু)। চীন নিজের উৎপাদন ৪৫ Mt-এ বেঁধে রাখে, তাই ফাঁক ভরাতে পারে না।")},
+  zn: {u: "kt", src: "ilzsg", y: [["2026", -88, 1], ["2027", 25, 1]], sd: [["2026", 13930, 14020], ["2027", 14210, 14190]],
+    why: L2("Zinc flipped from an expected 271 kt surplus (Oct 2025 forecast) to an 88 kt deficit in 2026 because mine restarts were slower and refined output lagged. For 2027, mine output +3% (12.78 Mt) and refined +2% (14.21 Mt) just cover demand +1.2% (14.19 Mt) — a thin 25 kt surplus.",
+      "দস্তা ২০২৬-এ প্রত্যাশিত ২৭১ kt উদ্বৃত্ত (অক্টো ২০২৫ পূর্বাভাস) থেকে ৮৮ kt ঘাটতিতে গেছে, কারণ খনি চালু ধীর ও পরিশোধিত উৎপাদন পিছিয়ে। ২০২৭-এ খনি +৩% (১২.৭৮ Mt) ও পরিশোধিত +২% (১৪.২১ Mt) চাহিদা +১.২% (১৪.১৯ Mt) কোনোমতে মেটাবে — মাত্র ২৫ kt উদ্বৃত্ত।")},
+  pb: {u: "kt", src: "ilzsg", y: [["2026", 90, 1], ["2027", 163, 1]], sd: [["2026", 13880, 13790], ["2027", 14080, 13920]],
+    why: L2("Lead stays in surplus: recycled lead from old batteries keeps supply growing while demand rises only ~1% a year, as new vehicles move to lithium batteries.",
+      "সিসা উদ্বৃত্তেই থাকবে: পুরোনো ব্যাটারি রিসাইকেল করে জোগান বাড়ছে, অথচ নতুন গাড়ি লিথিয়াম ব্যাটারিতে যাওয়ায় চাহিদা বছরে মাত্র ~১% বাড়ছে।")},
+  ni: {u: "kt", src: "insg", y: [["2025", 299], ["2026", 19, 1], ["2027", 70, 1]], sd: [["2026", 3870, 3850], ["2027", 4070, 4000]],
+    why: L2("Indonesia (over 60% of world nickel) cut its 2026 mining quotas, shrinking a 299 kt surplus to almost nothing. Demand is still rising ~7.6% (stainless steel, batteries), but cheaper LFP batteries that use no nickel limit the upside. Indonesia's quota decisions are the swing factor.",
+      "ইন্দোনেশিয়া (বিশ্বের ৬০%+ নিকেল) ২০২৬-এর খনন কোটা কমিয়েছে, ফলে ২৯৯ kt উদ্বৃত্ত প্রায় শূন্যে নেমেছে। চাহিদা এখনও ~৭.৬% বাড়ছে (স্টেইনলেস স্টিল, ব্যাটারি), কিন্তু নিকেলহীন সস্তা LFP ব্যাটারি উর্ধ্বসীমা আটকে রাখে। ইন্দোনেশিয়ার কোটাই মূল নিয়ামক।")},
+  li: {u: "kt LCE", src: "lith", fc2: [["Goldman", -404, null], ["Benchmark", -171, -44], ["Cochilco", -79, 42], ["Broker average", null, 28]],
+    why: L2("Energy-storage batteries (grids, data centres) plus EVs pushed lithium into deficit in 2026, and prices roughly doubled from Jan 2025 to a May 2026 peak. Since then Chinese lepidolite mines restarted and prices fell (battery-grade ~85,000 CNY/t late Nov). 2027 forecasts range from a 132 kt deficit to a 193 kt surplus — the market is near balance.",
+      "এনার্জি-স্টোরেজ ব্যাটারি (গ্রিড, ডেটা সেন্টার) ও EV লিথিয়ামকে ২০২৬-এ ঘাটতিতে ঠেলেছে, দাম জানুয়ারি ২০২৫ থেকে মে ২০২৬-এর শীর্ষে প্রায় দ্বিগুণ হয়। এরপর চীনের লেপিডোলাইট খনি আবার চালু হওয়ায় দাম কমেছে (নভেম্বরের শেষে ব্যাটারি-গ্রেড ~৮৫,০০০ CNY/t)। ২০২৭-এর পূর্বাভাস ১৩২ kt ঘাটতি থেকে ১৯৩ kt উদ্বৃত্ত — বাজার প্রায় ভারসাম্যে।")}};
+/* World Bank annual average price, $/t (iron ore $/dmt); 2026–2028 are forecasts */
+const WBF = {al: [2419, 2632, 3250, 3100, 3000], cu: [9142, 9947, 13200, 13000, 12500], fe: [109.4, 100.2, 98, 95, 92], pb: [2069, 1962, 1910, 1925, 1950],
+  ni: [16814, 15162, 17200, 17250, 17500], sn: [30066, 34059, 51000, 45000, 39500], zn: [2776, 2868, 3500, 3100, 2800]};
+const WBY = ["2024", "2025", "2026", "2027", "2028"];
+function metTile(k) {
+  const x = D.met && D.met.px[k]; if (!x) return "";
+  const mx = MET_N[k].mcx && ((D.fut && D.fut.items) || []).find(f => f.s === MET_N[k].mcx), u = x.cur === "CNY" ? "¥" : "$";
+  return `<button class="mtile${MET.m === k ? " on" : ""}" data-met-m="${k}"><small>${ws(MET_N[k])}</small><b>${u}${num(x.t, x.t < 1000 ? 1 : 0)}<i>/t</i></b>
+    <span class="${x.chg > 0 ? "up" : x.chg < 0 ? "dn" : "mut"}">${x.chg == null ? "" : (x.chg > 0 ? "▲ " : x.chg < 0 ? "▼ " : "") + num(Math.abs(x.chg), 2) + "%"}</span>${mx ? `<em>MCX ₹${num(mx.c[0].p, 1)}/kg</em>` : ""}</button>`;
+}
+function metPrices() {
+  const P = D.met.px, k = MET.m, x = P[k], mon = D.met.mon[k] || [], wb = WBF[k], hist = D.met.hist[k] || [];
+  let pts = [], note = "";
+  if (MET.per === "y" && mon.length) {
+    const by = {}; for (const [m, v] of mon) (by[m.slice(0, 4)] = by[m.slice(0, 4)] || []).push(v);
+    pts = Object.entries(by).filter(([y]) => y >= "2016").map(([y, a]) => ({k: y, l: y, v: a.reduce((s, v) => s + v, 0) / a.length, part: a.length < 12}));
+    if (wb) WBY.slice(2).forEach((y, i) => { const v = wb[i + 2]; if (+y > yNow()) pts.push({k: y, l: y + "f", v, f: true, fs: "World Bank forecast"}); });
+    note = wb ? Ws("Bars of yearly average price (IMF data via FRED). Faded = year not finished; dashed = World Bank forecast.", "বার্ষিক গড় দাম (IMF ডেটা, FRED)। হালকা = বছর শেষ হয়নি; ড্যাশ = বিশ্বব্যাংক পূর্বাভাস।") : "";
+  } else if (MET.per === "m" && mon.length) {
+    pts = mon.slice(-36).map(([m, v]) => ({k: m, l: MON3[+m.slice(5, 7) - 1] + " " + m.slice(2, 4), v}));
+    if (x && x.cur === "USD") pts.push({k: x.d, l: Ws("now", "এখন"), v: x.t, part: true});
+    note = Ws("Monthly average (IMF via FRED); last point = today's Trading Economics price.", "মাসিক গড় (IMF, FRED); শেষ বিন্দু = আজকের Trading Economics দাম।");
+  } else {
+    pts = hist.map(([d, v]) => ({k: d, l: d.slice(8) + " " + MON3[+d.slice(5, 7) - 1], v}));
+    note = Ws("Daily prices saved by MacroLens since this tab started — the line grows every day.", "এই ট্যাব শুরু থেকে MacroLens-এর জমানো দৈনিক দাম — লাইন প্রতিদিন বাড়বে।");
+  }
+  const vs = wb && x && x.cur === "USD" ? (x.t / wb[2] - 1) * 100 : null;
+  return `<div class="card"><div class="sh">💲 ${ws(MET_N[k])} ${Ws("price trend", "দামের প্রবণতা")} ${x ? `<a class="ev-t" href="${x.url}" target="_blank" rel="noopener">${num(x.v, 2)} ${esc(x.unit)} · ${esc(x.d)} ↗</a>` : ""}</div>
+  <div class="erow etool"><label class="esel">${Ws("View", "দেখুন")} <select id="metP"><option value="y" ${MET.per === "y" ? "selected" : ""}>${Ws("Yearly + forecast", "বার্ষিক + পূর্বাভাস")}</option><option value="m" ${MET.per === "m" ? "selected" : ""}>${Ws("Monthly (3 yrs)", "মাসিক (৩ বছর)")}</option><option value="d" ${MET.per === "d" ? "selected" : ""}>${Ws("Daily (live)", "দৈনিক (লাইভ)")}</option></select></label></div>
+  ${ecoChart(pts, MET.per === "y" ? "bar" : "line", "$", "price", pts.length && pts[0].v < 1000 ? 1 : 0)}<p class="ev-t">${note}</p>
+  ${wb ? `<table class="hist"><thead><tr><th>${Ws("World Bank, $/t", "বিশ্বব্যাংক, $/t")}</th>${WBY.map(y => `<th>${y}${+y >= 2026 ? "f" : ""}</th>`).join("")}</tr></thead><tbody><tr><td>${ws(MET_N[k])}</td>${wb.map(v => `<td>${num(v, v < 1000 ? 1 : 0)}</td>`).join("")}</tr></tbody></table>
+  <p class="ev-t">${vs == null ? "" : W(`Today's price is <b>${num(Math.abs(vs), 1)}% ${vs >= 0 ? "above" : "below"}</b> the World Bank's 2026 average forecast.`, `আজকের দাম বিশ্বব্যাংকের ২০২৬ গড় পূর্বাভাসের চেয়ে <b>${num(Math.abs(vs), 1)}% ${vs >= 0 ? "বেশি" : "কম"}</b>।`)}</p>` : ""}${srcL("wb")}</div>`;
+}
+function balBars(rows, u) {  // rows [[label, v, forecast?]]
+  const r = rows.filter(x => x[1] != null); if (!r.length) return "";
+  const W0 = 340, H0 = 160, m = Math.max(...r.map(x => Math.abs(x[1]))), mid = 80, bw = Math.min(46, (W0 - 30) / r.length - 12);
+  return `<svg viewBox="0 0 ${W0} ${H0}" class="fchart" role="img" aria-label="balance"><line x1="8" x2="${W0 - 8}" y1="${mid}" y2="${mid}" stroke="#5b6680"/><text x="10" y="12" class="fl" text-anchor="start">▲ ${Ws("surplus", "উদ্বৃত্ত")}</text><text x="10" y="${H0 - 4}" class="fl" text-anchor="start">▼ ${Ws("deficit", "ঘাটতি")}</text>${r.map((x, i) => {
+    const h = Math.max(2, Math.abs(x[1]) / m * (mid - 22)), cx = 30 + (i + .5) * (W0 - 40) / r.length, neg = x[1] < 0;
+    return `<rect x="${cx - bw / 2}" y="${neg ? mid : mid - h}" width="${bw}" height="${h}" rx="3" fill="${neg ? "var(--dn)" : "var(--up)"}" opacity="${x[2] ? .5 : .9}" ${x[2] ? `stroke="${neg ? "var(--dn)" : "var(--up)"}" stroke-dasharray="3 2"` : ""}><title>${esc(x[0])}: ${num(x[1], 0)} ${u}</title></rect><text x="${cx}" y="${neg ? mid + h + 12 : mid - h - 4}" text-anchor="middle" class="fv">${x[1] > 0 ? "+" : ""}${num(x[1], 0)}</text><text x="${cx}" y="${neg ? mid - 5 : mid + 13}" text-anchor="middle" class="fl">${esc(x[0])}${x[2] ? "f" : ""}</text>`; }).join("")}</svg>`;
+}
+function sdBars(sd) {  // [[year, supply kt, demand kt]]
+  return `<table class="hist"><thead><tr><th></th><th>${Ws("Supply", "জোগান")}</th><th>${Ws("Demand", "চাহিদা")}</th><th>${Ws("Gap", "ফারাক")}</th></tr></thead><tbody>${sd.map(([y, s, d]) => `<tr><td>${y}f</td><td>${num(s / 1000, 2)} Mt</td><td>${num(d / 1000, 2)} Mt</td><td class="${s >= d ? "up" : "dn"}">${s >= d ? "+" : ""}${num(s - d, 0)} kt</td></tr>`).join("")}</tbody></table>`;
+}
+function metSD() {
+  const k = MET_BAL_K.includes(MET.m) ? MET.m : "cu", B = MBAL[k];
+  const pick = `<div class="chips">${MET_BAL_K.map(m => `<button class="chip" aria-pressed="${m === k}" data-met-m="${m}">${ws(MET_N[m])}</button>`).join("")}</div>`;
+  let chart = "";
+  if (B.y) chart = balBars(B.y, B.u) + (B.sd ? sdBars(B.sd) : "");
+  else if (B.fc) chart = `<p class="ev-t">${Ws("2026 balance — each forecaster's estimate (no official study group for aluminium):", "২০২৬ ভারসাম্য — প্রতিটি পূর্বাভাসকারীর অনুমান (অ্যালুমিনিয়ামের সরকারি স্টাডি গ্রুপ নেই):")}</p>` + balBars(B.fc.map(x => [x[0].split(" ")[0], x[1], 1]), B.u);
+  else if (B.fc2) chart = `<p class="ev-t">2026</p>${balBars(B.fc2.filter(x => x[1] != null).map(x => [x[0].split(" ")[0], x[1], 1]), B.u)}<p class="ev-t">2027</p>${balBars(B.fc2.filter(x => x[2] != null).map(x => [x[0].split(" ")[0], x[2], 1]), B.u)}`;
+  const g = B.g ? `<table class="hist"><thead><tr><th>${Ws("Growth", "বৃদ্ধি")}</th><th>2026f</th><th>2027f</th></tr></thead><tbody>${B.g.map(([n, a, b]) => `<tr><td>${ws(n)}</td><td>+${a}%</td><td>+${b}%</td></tr>`).join("")}</tbody></table>` : "";
+  const sum = MET_BAL_K.map(m => { const b = MBAL[m], v26 = b.y ? (b.y.find(x => x[0] === "2026") || [])[1] : b.fc ? b.fc.reduce((s, x) => s + x[1], 0) / b.fc.length : b.fc2.filter(x => x[1] != null).reduce((s, x, i, a) => s + x[1] / a.length, 0),
+    v27 = b.y ? (b.y.find(x => x[0] === "2027") || [])[1] : b.fc2 ? 28 : null;
+    return `<tr data-met-row="${m}"><td>${ws(MET_N[m])}</td><td class="${v26 < 0 ? "dn" : "up"}">${v26 < 0 ? Ws("Deficit", "ঘাটতি") : Ws("Surplus", "উদ্বৃত্ত")} ${num(Math.abs(v26), 0)}</td><td class="${v27 == null ? "" : v27 < 0 ? "dn" : "up"}">${v27 == null ? Ws("smaller deficit / balance", "কম ঘাটতি / ভারসাম্য") : (v27 < 0 ? Ws("Deficit ", "ঘাটতি ") : Ws("Surplus ", "উদ্বৃত্ত ")) + num(Math.abs(v27), 0)}</td><td>${v27 != null && v26 != null ? (v27 > v26 ? Ws("loosening ↘ price", "ঢিলে হচ্ছে ↘ দাম") : Ws("tightening ↗ price", "টাইট হচ্ছে ↗ দাম")) : Ws("easing", "সহজ হচ্ছে")}</td></tr>`; }).join("");
+  return `<div class="card"><div class="sh">📊 ${Ws("Market balance at a glance (kt)", "বাজার ভারসাম্য এক নজরে (kt)")}</div><table class="hist"><thead><tr><th></th><th>2026</th><th>2027</th><th>${Ws("Direction", "দিক")}</th></tr></thead><tbody>${sum}</tbody></table>
+  <p class="ev-t">${Ws("Deficit = the world uses more than it produces, so stocks fall and prices tend to rise. Surplus = the opposite. Aluminium 2026 = average of 5 forecasters; lithium in kt LCE.", "ঘাটতি = বিশ্ব যত উৎপাদন করে তার চেয়ে বেশি ব্যবহার করে, মজুত কমে ও দাম বাড়ার প্রবণতা। উদ্বৃত্ত = উল্টো। অ্যালুমিনিয়াম ২০২৬ = ৫টি পূর্বাভাসের গড়; লিথিয়াম kt LCE-তে।")}</p></div>
+  <div class="card"><div class="sh">⚖️ ${Ws("Supply vs demand", "জোগান বনাম চাহিদা")} — ${ws(MET_N[k])}</div>${pick}${chart}${g}<div class="cwhy">💡 <b>${Ws("Core reason", "মূল কারণ")}:</b> ${W(B.why.en, B.why.bn)}</div>${srcL(B.src, ...(k === "cu" ? ["sp"] : []))}</div>
+  ${MET_BASE.includes(k) || k === "fe" ? metPrices() : ""}`;
+}
+const MET_BAL_K = ["cu", "al", "zn", "ni", "pb", "li"];
+function pmiSeries(c) {
+  const map = {US: "US", CN: "CN", IN: "IN", JP: "JP"}, out = {};
+  const E = D.eco && D.eco.countries[map[c]]; if (E && E.m.pmi) for (const [k, v] of E.m.pmi) out[k] = v;
+  Object.assign(out, (D.met.pmih || {})[c] || {});
+  return Object.entries(out).sort().slice(-30).map(([k, v]) => ({k, v, l: MON3[+k.slice(5, 7) - 1] + " " + k.slice(2, 4)}));
+}
+const PMI_C = [["US", "🇺🇸", {en: "US", bn: "আমেরিকা"}, "#00f0ff"], ["CN", "🇨🇳", {en: "China", bn: "চীন"}, "#ff2bd6"], ["EU", "🇪🇺", {en: "Euro area", bn: "ইউরো এলাকা"}, "#ffd23f"], ["IN", "🇮🇳", {en: "India", bn: "ভারত"}, "#2dffa2"], ["JP", "🇯🇵", {en: "Japan", bn: "জাপান"}, "#9b8cff"]];
+function metMfg() {
+  const P = D.met.pmi, C = D.met.cons;
+  const rows = PMI_C.map(([c, f, n]) => { const x = P[c]; if (!x) return ""; const d = x.p == null ? 0 : x.v - x.p;
+    return `<a class="prow" href="${x.url}" target="_blank" rel="noopener"><span class="pn">${f} ${ws(n)} <small class="ev-t">${perL(x.ref)}</small></span><b class="${x.v >= 50 ? "up" : "dn"}">${num(x.v, 1)}</b><span class="${d > 0 ? "up" : d < 0 ? "dn" : "mut"}">${d > 0 ? "▲" : d < 0 ? "▼" : "•"} ${num(Math.abs(d), 1)}</span><span class="psp">${x.v >= 52 ? Ws("expanding fast", "দ্রুত বাড়ছে") : x.v >= 50 ? Ws("expanding", "বাড়ছে") : Ws("shrinking", "সংকুচিত")}</span></a>`; }).join("");
+  const avg = PMI_C.map(c => P[c[0]] && P[c[0]].v).filter(v => v != null), av = avg.reduce((s, v) => s + v, 0) / (avg.length || 1);
+  const ser = PMI_C.filter(c => c[0] !== "EU").map(([c, f, n, col]) => ({name: f + " " + ws(n), col, pts: pmiSeries(c)})).concat([{name: "🇪🇺 " + Ws("Euro area", "ইউরো এলাকা"), col: "#ffd23f", pts: pmiSeries("EU")}]).filter(s => s.pts.length);
+  const fred = (k, nm, u, d) => { const a = (C[k] || []).slice(-60); return `<div class="card ecard"><div class="sh">${nm} <a class="ev-t" href="https://fred.stlouisfed.org/series/${k === "houst" ? "HOUST" : "TTLCONS"}" target="_blank" rel="noopener">FRED ↗</a></div>${ecoChart(a.map(([m, v]) => ({k: m, l: MON3[+m.slice(5, 7) - 1] + " " + m.slice(2, 4), v})), "line", u, nm, d)}
+    <p class="ev-t">${a.length > 12 ? W(`Latest ${num(a[a.length - 1][1], d)} ${u} (${perL(a[a.length - 1][0])}), ${a[a.length - 1][1] >= a[a.length - 13][1] ? "up" : "down"} ${num(Math.abs((a[a.length - 1][1] / a[a.length - 13][1] - 1) * 100), 1)}% from a year ago.`, `সর্বশেষ ${num(a[a.length - 1][1], d)} ${u} (${perL(a[a.length - 1][0])}), এক বছর আগের চেয়ে ${num(Math.abs((a[a.length - 1][1] / a[a.length - 13][1] - 1) * 100), 1)}% ${a[a.length - 1][1] >= a[a.length - 13][1] ? "বেশি" : "কম"}।`) : ""}</p></div>`; };
+  const ipSer = [["US", "#00f0ff"], ["CN", "#ff2bd6"], ["IN", "#2dffa2"], ["JP", "#9b8cff"]].map(([c, col]) => { const E = D.eco && D.eco.countries[c]; return {name: ECO_CTRY[c].f + " " + ws(ECO_CTRY[c]), col, pts: ((E && E.m.ip) || []).slice(-30).map(([k, v]) => ({k, v, l: MON3[+k.slice(5, 7) - 1] + " " + k.slice(2, 4)}))}; }).filter(s => s.pts.length);
+  const fai = C.cn_fai, hs = C.cn_house;
+  return `<div class="card"><div class="sh">🏭 ${Ws("Factory activity now — manufacturing PMI", "এখন কারখানার কাজ — ম্যানুফ্যাকচারিং PMI")}</div>${rows}
+  <p class="ev-t">${W(`Average of the 5 biggest metal-using economies: <b>${num(av, 1)}</b> — ${av >= 52 ? "factories are expanding fast, which means more orders for copper, aluminium, steel and zinc" : av >= 50 ? "factories are growing slowly" : "factories are shrinking, so metal orders fall"}. Above 50 = growth, below 50 = shrinking. China's official NBS PMI is ${P.CNN ? num(P.CNN.v, 1) : "—"} (big state firms), weaker than the private survey.`,
+    `ধাতু-ব্যবহারকারী ৫টি বড় অর্থনীতির গড়: <b>${num(av, 1)}</b> — ${av >= 52 ? "কারখানা দ্রুত বাড়ছে, মানে তামা, অ্যালুমিনিয়াম, ইস্পাত, দস্তার অর্ডার বাড়ছে" : av >= 50 ? "কারখানা ধীরে বাড়ছে" : "কারখানা সংকুচিত, ধাতুর অর্ডার কমছে"}। ৫০-এর উপরে = বৃদ্ধি। চীনের সরকারি NBS PMI ${P.CNN ? num(P.CNN.v, 1) : "—"} (বড় রাষ্ট্রীয় কোম্পানি), বেসরকারি সমীক্ষার চেয়ে দুর্বল।`)}</p></div>
+  <div class="card"><div class="sh">📈 ${Ws("PMI trend — previous vs now", "PMI প্রবণতা — আগে বনাম এখন")}</div>${multiChart(ser, "PMI", 50)}</div>
+  <div class="card"><div class="sh">⚙️ ${Ws("Industrial production, % YoY", "শিল্প উৎপাদন, % YoY")}</div>${multiChart(ipSer, "IP", 0)}<p class="ev-t">${Ws("How much more (or less) factories, mines and utilities produced than a year earlier.", "কারখানা, খনি ও বিদ্যুৎ এক বছর আগের চেয়ে কত বেশি (বা কম) উৎপাদন করেছে।")}</p></div>
+  <div class="card"><div class="sh">🏗 ${Ws("China construction — the world's biggest metal buyer", "চীনের নির্মাণ — বিশ্বের সবচেয়ে বড় ধাতু ক্রেতা")}</div>
+  <div class="egrid">${fai ? `<a class="ekpi" href="${fai.url}" target="_blank" rel="noopener"><small>${Ws("Fixed-asset investment, YTD", "স্থায়ী সম্পদে বিনিয়োগ, বছর-থেকে")} ↗</small><b class="dn">${num(fai.v, 1)}%</b><span class="mut">${perL(fai.ref)} · ${Ws("prev", "আগে")} ${num(fai.p, 1)}%</span></a>` : ""}
+  <a class="ekpi" href="${SRC.nbs[1]}" target="_blank" rel="noopener"><small>${Ws("Property investment, Jan–Oct", "রিয়েল এস্টেট বিনিয়োগ, জানু–অক্টো")} ↗</small><b class="dn">−21.6%</b><span class="mut">Jan–Sep −20.6%</span></a>
+  <a class="ekpi" href="${SRC.steel[1]}" target="_blank" rel="noopener"><small>${Ws("New construction starts", "নতুন নির্মাণ শুরু")} ↗</small><b class="dn">−24.4%</b><span class="mut">Jan–Oct 2026</span></a>
+  ${hs ? `<a class="ekpi" href="${hs.url}" target="_blank" rel="noopener"><small>${Ws("New home prices, YoY", "নতুন বাড়ির দাম, YoY")} ↗</small><b class="${hs.v < 0 ? "dn" : "up"}">${num(hs.v, 1)}%</b><span class="mut">${perL(hs.ref)}</span></a>` : ""}</div>
+  <p class="ev-t">${W("China's property slump is in its 5th year: investment −21.6% and new building starts −24.4% this year, crude steel output −2.8% (Jan–Oct), and steel demand is expected to fall ~4% in 2026. This hits steel and iron ore the most. Copper and aluminium are partly protected because the State Grid is spending 35–40% more on power lines.", "চীনের রিয়েল এস্টেট মন্দা ৫ম বছরে: এ বছর বিনিয়োগ −২১.৬%, নতুন নির্মাণ −২৪.৪%, অপরিশোধিত ইস্পাত −২.৮% (জানু–অক্টো), ২০২৬-এ ইস্পাত চাহিদা ~৪% কমার আশা। ইস্পাত ও লৌহ আকরিকে সবচেয়ে বেশি আঘাত। তামা ও অ্যালুমিনিয়াম আংশিক সুরক্ষিত, কারণ স্টেট গ্রিড বিদ্যুৎ লাইনে ৩৫–৪০% বেশি খরচ করছে।")}</p>${srcL("nbs", "steel", "dc")}</div>
+  <div class="egrid">${fred("houst", "🇺🇸 " + Ws("US housing starts", "আমেরিকার আবাসন শুরু"), Ws("k/yr", "হাজার/বছর"), 0)}${fred("ttlcons", "🇺🇸 " + Ws("US construction spending", "আমেরিকার নির্মাণ ব্যয়"), "$bn", 0)}</div>`;
+}
+const EVS = [["2020", 3.0], ["2021", 6.6], ["2022", 10.2], ["2023", 13.8], ["2024", 17.3], ["2025", 20.8], ["2026", 23, 1]];
+const EVSH = {2020: 4, 2021: 9, 2022: 14, 2023: 18, 2024: 22, 2025: 25, 2026: 28};
+function metInd() {
+  const P = D.met.px, li = P.li, co = P.co, h = D.met.hist.li || [];
+  const ev = ecoChart(EVS.map(([y, v, f]) => ({k: y, l: y + (f ? "f" : ""), v, f: !!f, fs: "IEA forecast"})), "bar", "M", "EV sales", 1);
+  const dc = balBars([["2026", 500], ["2030", 1100, 1]], "kt").replace(/surplus|উদ্বৃত্ত/, Ws("copper used (kt)", "তামা ব্যবহার (kt)")).replace(/▼ (deficit|ঘাটতি)/, "");
+  const card = (ic, t, body, src) => `<div class="card ecard"><div class="sh">${ic} ${ws(t)}</div>${body}${src}</div>`;
+  return `<div class="card"><div class="sh">🚗 ${Ws("Electric car sales, million (share of all cars)", "ইলেকট্রিক গাড়ি বিক্রি, মিলিয়ন (সব গাড়ির অংশ)")}</div>${ev}
+  <div class="chips">${Object.entries(EVSH).map(([y, s]) => `<span class="chip">${y}: ${s}%</span>`).join("")}</div>
+  <p class="ev-t">${W("EV sales grew 20% to over 20 million in 2025 (1 in 4 new cars) and should reach ~23 million (28–29%) in 2026. Growth is slowing in China (subsidy changes) but Europe is +30% and emerging markets +75%. Each EV uses ~2.5–4× the copper of a petrol car, plus lithium, nickel/cobalt or LFP materials and graphite. EV batteries already needed over 950 GWh in 2024.",
+    "২০২৫-এ EV বিক্রি ২০% বেড়ে ২ কোটির বেশি (প্রতি ৪টি নতুন গাড়ির ১টি), ২০২৬-এ ~২.৩ কোটি (২৮–২৯%) হওয়ার কথা। চীনে বৃদ্ধি ধীর (ভর্তুকি বদল), কিন্তু ইউরোপ +৩০%, উদীয়মান বাজার +৭৫%। প্রতিটি EV পেট্রোল গাড়ির ~২.৫–৪ গুণ তামা ব্যবহার করে, সাথে লিথিয়াম, নিকেল/কোবাল্ট বা LFP উপাদান ও গ্রাফাইট। ২০২৪-এই EV ব্যাটারিতে ৯৫০ GWh-এর বেশি লেগেছে।")}</p>${srcL("iea")}</div>
+  <div class="egrid">
+  ${card("🔋", {en: "Lithium — battery demand vs new supply", bn: "লিথিয়াম — ব্যাটারি চাহিদা বনাম নতুন জোগান"}, `${li ? `<a class="ekpi" href="${li.url}" target="_blank" rel="noopener"><small>${Ws("Lithium carbonate, China", "লিথিয়াম কার্বনেট, চীন")} ↗</small><b>¥${num(li.v, 0)}/t</b><span class="${li.chg > 0 ? "up" : "dn"}">${li.chg > 0 ? "▲" : "▼"} ${num(Math.abs(li.chg || 0), 2)}% · ${esc(li.d)}</span></a>` : ""}
+    ${h.length > 2 ? ecoChart(h.map(([d, v]) => ({k: d, l: d.slice(8) + " " + MON3[+d.slice(5, 7) - 1], v})), "line", "¥", "lithium", 0) : ""}
+    <p class="ev-t">${W("Demand: EVs + grid batteries (storage demand is the new driver). Supply: Chinese lepidolite restarts and African/Argentine projects. 2026 deficit (Benchmark −171 kt, Cochilco −79 kt) is expected to turn into a small surplus in 2027 (broker average +28 kt), so prices fell from the May peak.", "চাহিদা: EV + গ্রিড ব্যাটারি (স্টোরেজই নতুন চালক)। জোগান: চীনের লেপিডোলাইট খনি আবার চালু ও আফ্রিকা/আর্জেন্টিনার প্রকল্প। ২০২৬-এর ঘাটতি (Benchmark −১৭১ kt, Cochilco −৭৯ kt) ২০২৭-এ ছোট উদ্বৃত্তে যাওয়ার আশা (গড় +২৮ kt), তাই মে-র শীর্ষ থেকে দাম কমেছে।")}</p>`, srcL("lith"))}
+  ${card("🖥", {en: "Copper — AI data centres & power grids", bn: "তামা — AI ডেটা সেন্টার ও বিদ্যুৎ গ্রিড"}, `${dc}<p class="ev-t">${W("AI data centres built in 2026 contain roughly 0.3–0.7 Mt of copper (central ~0.5 Mt); by 2030 data-centre demand could reach ~1.1 Mt a year — about 3% of world use. The grids that feed them need another 0.3–0.5 Mt. Total copper demand still grows only ~1.6% in 2026 because China's construction is weak — but this new demand is price-insensitive.", "২০২৬-এ তৈরি AI ডেটা সেন্টারে ~০.৩–০.৭ Mt তামা (মাঝামাঝি ~০.৫ Mt); ২০৩০-এ ডেটা সেন্টারের চাহিদা বছরে ~১.১ Mt হতে পারে — বিশ্ব ব্যবহারের ~৩%। এদের বিদ্যুৎ দিতে গ্রিডে আরও ০.৩–০.৫ Mt লাগে। চীনের নির্মাণ দুর্বল বলে ২০২৬-এ মোট চাহিদা মাত্র ~১.৬% বাড়ছে — কিন্তু এই নতুন চাহিদা দামের তোয়াক্কা করে না।")}</p>`, srcL("dc"))}
+  ${card("🧲", {en: "Nickel, cobalt & battery chemistry", bn: "নিকেল, কোবাল্ট ও ব্যাটারি রসায়ন"}, `${co ? `<a class="ekpi" href="${co.url}" target="_blank" rel="noopener"><small>${Ws("Cobalt", "কোবাল্ট")} ↗</small><b>$${num(co.v, 0)}/t</b><span class="${co.chg > 0 ? "up" : "dn"}">${co.chg > 0 ? "▲" : "▼"} ${num(Math.abs(co.chg || 0), 2)}% · ${esc(co.d)}</span></a>` : ""}<p class="ev-t">${W("Cheaper LFP (lithium-iron-phosphate) batteries now dominate China's EVs and grid storage. They use no nickel or cobalt, which caps nickel demand growth. Cobalt is the opposite story: Congo (about 70% of supply) has limited exports with quotas since Oct 2025, so the IEA sees a cobalt deficit from 2026.", "সস্তা LFP ব্যাটারি এখন চীনের EV ও গ্রিড স্টোরেজে প্রধান। এতে নিকেল বা কোবাল্ট লাগে না, তাই নিকেলের চাহিদা বৃদ্ধি সীমিত। কোবাল্ট উল্টো: কঙ্গো (~৭০% জোগান) অক্টো ২০২৫ থেকে কোটা দিয়ে রপ্তানি সীমিত করেছে, তাই IEA ২০২৬ থেকে কোবাল্ট ঘাটতি দেখছে।")}</p>`, srcL("ieacm"))}
+  ${card("☀️", {en: "Aluminium & tin — solar, light vehicles, chips", bn: "অ্যালুমিনিয়াম ও টিন — সোলার, হালকা গাড়ি, চিপ"}, `<p class="ev-t">${W("Aluminium goes into solar-panel frames, power cables, EV bodies and packaging. Tin is the solder in every circuit board, so AI servers and electronics push it up — the World Bank expects a record ~$51,000/t average for tin in 2026.", "অ্যালুমিনিয়াম লাগে সোলার প্যানেলের ফ্রেম, বিদ্যুৎ কেবল, EV বডি ও প্যাকেজিংয়ে। টিন প্রতিটি সার্কিট বোর্ডের সোল্ডার, তাই AI সার্ভার ও ইলেকট্রনিক্স দাম বাড়ায় — বিশ্বব্যাংক ২০২৬-এ টিনের রেকর্ড গড় ~$৫১,০০০/t আশা করে।")}</p>`, srcL("wb"))}</div>`;
+}
+function metMacro() {
+  const Wd = D.met.world || {}, gdp = Wd.NGDP_RPCH || {}, inf = Wd.PCPIPCH || {};
+  const yp = (a, f) => (a || []).filter(([y]) => y >= "2016").map(([y, v]) => ({k: y, l: y.slice(2) + (+y > yNow() || (+y === yNow()) ? "f" : ""), v}));
+  const ser = [["WEOWORLD", {en: "World", bn: "বিশ্ব"}, "#00f0ff"], ["ADVEC", {en: "Advanced", bn: "উন্নত"}, "#ffd23f"], ["OEMDC", {en: "Emerging", bn: "উদীয়মান"}, "#ff2bd6"]].map(([g, n, col]) => ({name: ws(n), col, pts: yp(gdp[g])}));
+  const iser = [["WEOWORLD", {en: "World inflation", bn: "বিশ্ব মুদ্রাস্ফীতি"}, "#ff7a45"]].map(([g, n, col]) => ({name: ws(n), col, pts: yp(inf[g])}));
+  const w = Object.fromEntries(gdp.WEOWORLD || []), g26 = w[yNow()] ?? w[String(yNow())], g27 = w[String(yNow() + 1)];
+  const useries = [["US", "#00f0ff"], ["CN", "#ff2bd6"], ["IN", "#2dffa2"], ["JP", "#9b8cff"]].map(([c, col]) => { const E = D.eco && D.eco.countries[c]; return {name: ECO_CTRY[c].f + " " + ws(ECO_CTRY[c]), col, pts: ((E && (E.m.unemp || E.q.unemp)) || []).slice(-36).map(([k, v]) => ({k, v, l: k.includes("Q") ? k.slice(5) + " " + k.slice(2, 4) : MON3[+k.slice(5, 7) - 1] + " " + k.slice(2, 4)}))}; }).filter(s => s.pts.length);
+  const nfp = (D.data || []).find(d => d.id === "us_nfp"), ur = (D.data || []).find(d => d.id === "us_unrate");
+  return `<div class="card"><div class="sh">🌍 ${Ws("World GDP growth, % — past, now, IMF forecast", "বিশ্ব GDP বৃদ্ধি, % — অতীত, এখন, IMF পূর্বাভাস")} <a class="ev-t" href="https://www.imf.org/external/datamapper/NGDP_RPCH@WEO/WEOWORLD/ADVEC/OEMDC" target="_blank" rel="noopener">IMF ↗</a></div>${multiChart(ser, "GDP", 0)}
+  <p class="ev-t">${W(`The IMF sees world growth at <b>${num(g26, 1)}%</b> in ${yNow()} and <b>${num(g27, 1)}%</b> in ${yNow() + 1} ("f" = forecast). Metals demand follows emerging-market growth most closely, because building roads, grids and homes uses far more metal per dollar than services do. The Middle East war and a possible AI-investment slowdown are the main downside risks.`,
+    `IMF-এর হিসাবে ${yNow()}-এ বিশ্ব বৃদ্ধি <b>${num(g26, 1)}%</b>, ${yNow() + 1}-এ <b>${num(g27, 1)}%</b> ("f" = পূর্বাভাস)। ধাতুর চাহিদা সবচেয়ে বেশি উদীয়মান দেশের বৃদ্ধির সাথে চলে, কারণ রাস্তা, গ্রিড, বাড়ি বানাতে পরিষেবার চেয়ে ডলারপ্রতি অনেক বেশি ধাতু লাগে। মধ্যপ্রাচ্যের যুদ্ধ ও AI বিনিয়োগ ধীর হওয়া প্রধান ঝুঁকি।`)}</p>${srcL("imf")}</div>
+  <div class="card"><div class="sh">💸 ${Ws("World inflation, %", "বিশ্ব মুদ্রাস্ফীতি, %")}</div>${multiChart(iser, "CPI", null)}<p class="ev-t">${Ws("Higher inflation keeps interest rates high, which raises the cost of holding metal stocks and slows building. Metals are also bought as an inflation hedge.", "উঁচু মুদ্রাস্ফীতি সুদ উঁচু রাখে, ফলে ধাতু মজুত রাখার খরচ বাড়ে ও নির্মাণ ধীর হয়। ধাতু মুদ্রাস্ফীতি থেকে বাঁচতেও কেনা হয়।")}</p></div>
+  <div class="card"><div class="sh">👷 ${Ws("Employment — unemployment rate, %", "কর্মসংস্থান — বেকারত্বের হার, %")}</div>${multiChart(useries, "unemployment", null)}
+  ${nfp ? `<p class="ev-t">${W(`US jobs: the latest payrolls report showed <b>${num(nfp.v, 0)}K</b> jobs${ur ? `, unemployment ${num(ur.v, 1)}%` : ""}. More jobs → more spending on homes, cars and appliances → more metal demand. Weak jobs push the Fed toward rate cuts, which weakens the dollar — a weaker dollar usually lifts metal prices.`, `আমেরিকার চাকরি: সর্বশেষ রিপোর্টে <b>${num(nfp.v, 0)}K</b> চাকরি${ur ? `, বেকারত্ব ${num(ur.v, 1)}%` : ""}। বেশি চাকরি → বাড়ি, গাড়ি, যন্ত্রে বেশি খরচ → বেশি ধাতুর চাহিদা। দুর্বল চাকরি Fed-কে সুদ কমাতে ঠেলে, ডলার দুর্বল হয় — দুর্বল ডলারে সাধারণত ধাতুর দাম বাড়ে।`)}</p>` : ""}</div>`;
+}
+const GEO = [
+  {m: ["al"], d: "Mar 2026 →", s: 2, t: L2("Gulf war: smelters hit, Hormuz shipping disrupted", "উপসাগরীয় যুদ্ধ: স্মেল্টারে আঘাত, হরমুজে জাহাজ বাধা"), x: L2("Removed ~3 Mt of aluminium output in 2026; restart under way (EGA Al Taweelah). Keeps aluminium in deficit.", "২০২৬-এ ~৩ Mt অ্যালুমিনিয়াম উৎপাদন বন্ধ; পুনরায় চালু হচ্ছে (EGA Al Taweelah)। অ্যালুমিনিয়ামকে ঘাটতিতে রাখে।"), src: "alu"},
+  {m: ["cu"], d: L2("Jan 2027?", "জানু ২০২৭?"), s: 1, t: L2("US tariff on refined copper (Section 232)", "পরিশোধিত তামায় মার্কিন শুল্ক (সেকশন ২৩২)"), x: L2("50% tariff already on semi-finished copper since Aug 2025. Phased 15% (2027) and 30% (2028) on refined copper has been flagged, not confirmed. Pulls metal into the US and drains LME/Asian stocks.", "আধা-তৈরি তামায় আগস্ট ২০২৫ থেকে ৫০% শুল্ক। পরিশোধিত তামায় ধাপে ১৫% (২০২৭) ও ৩০% (২০২৮) ইঙ্গিত দেওয়া হয়েছে, নিশ্চিত নয়। ধাতু আমেরিকায় টানে, LME/এশিয়ার মজুত কমায়।"), src: "cu232"},
+  {m: ["li", "co", "ni"], d: L2("until 27 Jan 2027", "২৭ জানু ২০২৭ পর্যন্ত"), s: 1, t: L2("China's export controls (gallium, germanium, antimony, rare earths, graphite)", "চীনের রপ্তানি নিয়ন্ত্রণ (গ্যালিয়াম, জার্মেনিয়াম, অ্যান্টিমনি, রেয়ার আর্থ, গ্রাফাইট)"), x: L2("Bans to the US are suspended to 27 Jan 2027 under the trade truce; China still controls 16 minerals and over half the processing of 16 of 23 critical minerals. Rare-earth magnets matter for India's EV and electronics makers.", "বাণিজ্য বিরতিতে আমেরিকায় নিষেধাজ্ঞা ২৭ জানু ২০২৭ পর্যন্ত স্থগিত; চীন এখনও ১৬টি খনিজ নিয়ন্ত্রণ করে ও ২৩টির মধ্যে ১৬টির অর্ধেকের বেশি প্রক্রিয়াকরণ করে। রেয়ার-আর্থ চুম্বক ভারতের EV ও ইলেকট্রনিক্স নির্মাতাদের জন্য গুরুত্বপূর্ণ।"), src: "cnexp"},
+  {m: ["ni"], d: L2("yearly (RKAB)", "বার্ষিক (RKAB)"), s: 1, t: L2("Indonesia's nickel mining quotas", "ইন্দোনেশিয়ার নিকেল খনন কোটা"), x: L2("Indonesia (60%+ of supply) cut 2026 quotas and bans ore exports. The 2027 quota decides whether nickel is in surplus or deficit.", "ইন্দোনেশিয়া (৬০%+ জোগান) ২০২৬-এর কোটা কমিয়েছে ও আকরিক রপ্তানি নিষিদ্ধ। ২০২৭-এর কোটাই ঠিক করবে উদ্বৃত্ত না ঘাটতি।"), src: "insg"},
+  {m: ["co"], d: "Oct 2025 →", s: 2, t: L2("Congo cobalt export quotas", "কঙ্গোর কোবাল্ট রপ্তানি কোটা"), x: L2("The DRC replaced its export ban with quotas — the IEA expects a cobalt deficit from 2026.", "DRC রপ্তানি নিষেধাজ্ঞার বদলে কোটা চালু করেছে — IEA ২০২৬ থেকে কোবাল্ট ঘাটতি আশা করে।"), src: "ieacm"},
+  {m: ["cu"], d: "2025–2027", s: 1, t: L2("Mine accidents: Grasberg, Kamoa-Kakula, El Teniente", "খনি দুর্ঘটনা: Grasberg, Kamoa-Kakula, El Teniente"), x: L2("Grasberg (4% of world copper) returns to full output only in 2027. These shocks keep concentrate short.", "Grasberg (বিশ্বের ৪% তামা) পুরো উৎপাদনে ফিরবে কেবল ২০২৭-এ। এই ধাক্কায় কনসেনট্রেট কম থাকে।"), src: "sp"}];
+const RES = [["🇨🇳", L2("China — State Reserve Bureau", "চীন — রাষ্ট্রীয় রিজার্ভ ব্যুরো"), L2("Biggest metal stockpile in the world. New rules (May 2026) force a 5-year minimum hold; copper reserve being expanded, possibly with concentrates.", "বিশ্বের সবচেয়ে বড় ধাতু মজুত। নতুন নিয়ম (মে ২০২৬) অন্তত ৫ বছর ধরে রাখা বাধ্যতামূলক; তামার রিজার্ভ বাড়ানো হচ্ছে, সম্ভবত কনসেনট্রেট সহ।"), 2, "cnres"],
+  ["🇺🇸", L2("US — Defense stockpile + Project Vault", "আমেরিকা — প্রতিরক্ষা মজুত + Project Vault"), L2("Pentagon committed $2 bn for FY2026 purchases (vs $1.3 bn of total assets in 2023); Project Vault is a new $12 bn commercial reserve. Both buy in already tight markets.", "পেন্টাগন FY2026-এ $২০০ কোটি কেনার প্রতিশ্রুতি দিয়েছে (২০২৩-এ মোট সম্পদ $১৩০ কোটি); Project Vault নতুন $১,২০০ কোটির বাণিজ্যিক রিজার্ভ। দুটোই টাইট বাজার থেকে কিনছে।"), 2, "stock"],
+  ["🇮🇳", L2("India — National Critical Mineral Mission / stockpile", "ভারত — ন্যাশনাল ক্রিটিক্যাল মিনারেল মিশন / মজুত"), L2("Still at the planning stage (public-private model). KABIL buys lithium/cobalt assets abroad (Argentina, Australia).", "এখনও পরিকল্পনা পর্যায়ে (সরকারি-বেসরকারি মডেল)। KABIL বিদেশে লিথিয়াম/কোবাল্ট সম্পদ কেনে (আর্জেন্টিনা, অস্ট্রেলিয়া)।"), 0, "inres"],
+  ["🇯🇵🇪🇺", L2("Japan (JOGMEC) & EU (Critical Raw Materials Act)", "জাপান (JOGMEC) ও ইইউ (ক্রিটিক্যাল কাঁচামাল আইন)"), L2("Also building reserves — more state buyers competing for the same metal.", "এরাও মজুত গড়ছে — একই ধাতুর জন্য আরও বেশি রাষ্ট্রীয় ক্রেতা।"), 1, "stock"]];
+function metGeo() {
+  const risk = ["cu", "al", "zn", "ni", "li", "co"].map(m => [m, GEO.filter(g => g.m.includes(m)).reduce((s, g) => s + g.s, 0) + (m === "cu" ? 2 : 0)]);
+  const mx = Math.max(...risk.map(r => r[1]));
+  return `<div class="card"><div class="sh">🛡 ${Ws("Geopolitical supply risk by metal", "ধাতু অনুযায়ী ভূরাজনৈতিক জোগান ঝুঁকি")}</div>${risk.map(([m, v]) => `<div class="hbarrow"><span>${ws(MET_N[m])}</span><i style="width:${v / mx * 100}%;background:${v >= 4 ? "var(--dn)" : v >= 2 ? "#ffd23f" : "var(--up)"}"></i><b>${v >= 4 ? Ws("High", "উচ্চ") : v >= 2 ? Ws("Medium", "মাঝারি") : Ws("Low", "কম")}</b></div>`).join("")}
+  <p class="ev-t">${Ws("MacroLens study score: counts the live risks below (2 = in force, 1 = possible), plus state stockpiling for copper. Not an official index.", "MacroLens-এর পড়ার স্কোর: নিচের সক্রিয় ঝুঁকি গোনা (২ = চালু, ১ = সম্ভাব্য), তামায় রাষ্ট্রীয় মজুত যোগ। সরকারি সূচক নয়।")}</p></div>
+  <div class="card"><div class="sh">⚠️ ${Ws("What to watch — policy & conflict", "নজর রাখুন — নীতি ও সংঘাত")}</div>${GEO.map(g => `<div class="citem ${g.s >= 2 ? "cneg" : ""}"><div class="csig">${g.s >= 2 ? "🔴" : "🟡"} <b>${ws(g.t)}</b> <small class="ev-t">${typeof g.d === "string" ? g.d : ws(g.d)} · ${g.m.map(m => ws(MET_N[m])).join(", ")}</small></div><div class="cmean">${W(g.x.en, g.x.bn)}</div>${srcL(g.src)}</div>`).join("")}</div>
+  <div class="card"><div class="sh">🏦 ${Ws("Strategic reserves — governments buying metal", "কৌশলগত মজুত — সরকার ধাতু কিনছে")}</div>${RES.map(([f, t, x, s, src]) => `<div class="citem ${s >= 2 ? "cpos" : ""}"><div class="csig">${f} <b>${ws(t)}</b></div><div class="cmean">${W(x.en, x.bn)}</div>${srcL(src)}</div>`).join("")}
+  <p class="ev-t">${Ws("Why it matters: when governments stockpile, metal leaves the market for years. That supports prices and makes shortages worse during supply shocks.", "কেন গুরুত্বপূর্ণ: সরকার মজুত করলে ধাতু বহু বছর বাজারের বাইরে থাকে। এতে দাম টিকে থাকে, জোগানের ধাক্কায় ঘাটতি বাড়ে।")}</p></div>`;
+}
+/* conclusions: live numbers -> cause & effect -> Indian sectors */
+Object.assign(SEC, {cables: [{en: "Cables & wires", bn: "কেবল ও তার"}, "POLYCAB, KEI, FINCABLES, HAVELLS"], hcopper: [{en: "Copper miner", bn: "তামা খনি"}, "HINDCOPPER"],
+  alu: [{en: "Aluminium producers", bn: "অ্যালুমিনিয়াম উৎপাদক"}, "HINDALCO, NATIONALUM, VEDL"], zincp: [{en: "Zinc & lead producer", bn: "দস্তা ও সিসা উৎপাদক"}, "HINDZINC, VEDL"],
+  battery: [{en: "Battery makers", bn: "ব্যাটারি নির্মাতা"}, "EXIDEIND, ARE&M"], durables: [{en: "ACs & appliances", bn: "এসি ও যন্ত্রপাতি"}, "VOLTAS, BLUESTARCO, HAVELLS"],
+  ironore: [{en: "Iron ore miner", bn: "লৌহ আকরিক খনি"}, "NMDC"], ev: [{en: "EV & auto makers", bn: "EV ও গাড়ি নির্মাতা"}, "TATAMOTORS, M&M"], stainless: [{en: "Stainless steel", bn: "স্টেইনলেস স্টিল"}, "JSL"]});
+function cMetSD() {
+  const out = [], mom = k => { const m = D.met.mon[k] || [], x = D.met.px[k]; if (!x || m.length < 4 || x.cur !== "USD") return null; return (x.t / m[m.length - 4][1] - 1) * 100; };
+  const cu = mom("cu"), al = mom("al"), zn = mom("zn"), ni = mom("ni");
+  out.push(CF(cu != null && cu < -5 ? 0 : 1, CL(`Copper: small official surplus (+104 kt 2026) but mines are short${cu != null ? `; price ${cu >= 0 ? "+" : ""}${num(cu, 1)}% vs 3 months ago` : ""}`, `তামা: ছোট সরকারি উদ্বৃত্ত (+১০৪ kt ২০২৬) কিন্তু খনিতে ঘাটতি${cu != null ? `; ৩ মাস আগের তুলনায় দাম ${cu >= 0 ? "+" : ""}${num(cu, 1)}%` : ""}`),
+    CL("Copper stays expensive (World Bank: ~$13,000/t average through 2027).", "তামা দামি থাকবে (বিশ্বব্যাংক: ২০২৭ পর্যন্ত গড় ~$১৩,০০০/t)।"), ["hcopper", "metals"], ["cables", "durables"],
+    CL("Hindustan Copper sells at LME-linked prices, so high prices lift profit. Cable and AC makers buy copper as raw material — they pass costs on with a lag, so margins get squeezed first.", "হিন্দুস্তান কপার LME-দামে বিক্রি করে, তাই উঁচু দামে লাভ বাড়ে। কেবল ও এসি নির্মাতা তামা কাঁচামাল হিসেবে কেনে — খরচ দেরিতে চাপায়, তাই আগে মার্জিন কমে।")));
+  out.push(CF(1, CL("Aluminium: deficit in 2026 (Gulf smelter outages)", "অ্যালুমিনিয়াম: ২০২৬-এ ঘাটতি (উপসাগরের স্মেল্টার বন্ধ)"), CL(`Prices supported${al != null ? ` (${al >= 0 ? "+" : ""}${num(al, 1)}% vs 3 months ago)` : ""}; Indian producers have their own bauxite and power.`, `দাম সমর্থিত${al != null ? ` (৩ মাসে ${al >= 0 ? "+" : ""}${num(al, 1)}%)` : ""}; ভারতীয় উৎপাদকের নিজস্ব বক্সাইট ও বিদ্যুৎ আছে।`),
+    ["alu"], ["auto", "durables"], CL("Hindalco, Nalco and Vedanta are low-cost integrated producers: a higher world price goes straight to profit, while Gulf competitors are offline. Car and appliance makers pay more for aluminium parts.", "হিন্ডালকো, নালকো, বেদান্ত কম খরচের সমন্বিত উৎপাদক: বিশ্বে দাম বাড়লে সরাসরি লাভ, যখন উপসাগরের প্রতিযোগী বন্ধ। গাড়ি ও যন্ত্র নির্মাতাকে অ্যালুমিনিয়াম যন্ত্রাংশে বেশি দিতে হয়।")));
+  out.push(CF(1, CL(`Zinc: 88 kt deficit in 2026, thin surplus in 2027${zn != null ? `; price ${zn >= 0 ? "+" : ""}${num(zn, 1)}% vs 3 months ago` : ""}`, `দস্তা: ২০২৬-এ ৮৮ kt ঘাটতি, ২০২৭-এ সামান্য উদ্বৃত্ত${zn != null ? `; দাম ৩ মাসে ${zn >= 0 ? "+" : ""}${num(zn, 1)}%` : ""}`), CL("Firm zinc prices now, easing later.", "এখন দস্তার দাম দৃঢ়, পরে নরম।"),
+    ["zincp"], ["steel"], CL("Hindustan Zinc is among the world's lowest-cost miners, so it gains most. Galvanised steel makers pay more for coating zinc.", "হিন্দুস্তান জিঙ্ক বিশ্বের সবচেয়ে কম খরচের খনিগুলোর একটি, তাই বেশি লাভবান। গ্যালভানাইজড ইস্পাত নির্মাতাকে প্রলেপের দস্তায় বেশি দিতে হয়।")));
+  out.push(CF(-1, CL("Nickel & lead: surplus in 2026 and 2027", "নিকেল ও সিসা: ২০২৬ ও ২০২৭-এ উদ্বৃত্ত"), CL(`No shortage pressure${ni != null ? ` (nickel ${ni >= 0 ? "+" : ""}${num(ni, 1)}% in 3 months)` : ""}.`, `ঘাটতির চাপ নেই${ni != null ? ` (নিকেল ৩ মাসে ${ni >= 0 ? "+" : ""}${num(ni, 1)}%)` : ""}।`),
+    ["stainless", "battery"], [], CL("Cheap nickel helps stainless steel makers; cheap lead keeps lead-acid battery costs low for Exide and Amara Raja.", "সস্তা নিকেল স্টেইনলেস নির্মাতাকে সাহায্য করে; সস্তা সিসা Exide ও অমর রাজার ব্যাটারি খরচ কম রাখে।")));
+  return out;
+}
+function cMetMfg() {
+  const P = D.met.pmi, v = ["US", "CN", "EU", "IN", "JP"].map(c => P[c] && P[c].v).filter(x => x != null), av = v.reduce((s, x) => s + x, 0) / (v.length || 1), fai = D.met.cons.cn_fai, out = [];
+  out.push(av >= 51 ? CF(1, CL(`Global factories expanding (PMI average ${num(av, 1)})`, `বিশ্বের কারখানা বাড়ছে (PMI গড় ${num(av, 1)})`), CL("More orders for metals in the next 2–3 months.", "আগামী ২–৩ মাসে ধাতুর বেশি অর্ডার।"), ["metals", "capgoods", "cables"], [], CL("PMI new orders lead metal consumption by a few months: factories buy copper, aluminium and steel to fill them.", "PMI-র নতুন অর্ডার কয়েক মাস আগে ধাতু ব্যবহারের ইঙ্গিত দেয়: অর্ডার মেটাতে কারখানা তামা, অ্যালুমিনিয়াম, ইস্পাত কেনে।"))
+    : CF(-1, CL(`Global factories weak (PMI average ${num(av, 1)})`, `বিশ্বের কারখানা দুর্বল (PMI গড় ${num(av, 1)})`), CL("Metal orders slow.", "ধাতুর অর্ডার কমছে।"), [], ["metals", "steel"], CL("Fewer orders mean less metal bought.", "কম অর্ডার মানে কম ধাতু কেনা।")));
+  if (fai && fai.v < 0) out.push(CF(-1, CL(`China fixed investment ${num(fai.v, 1)}% YTD, property −21.6%`, `চীনের স্থায়ী বিনিয়োগ ${num(fai.v, 1)}%, রিয়েল এস্টেট −২১.৬%`), CL("China builds less, so it exports surplus steel cheaply.", "চীন কম নির্মাণ করছে, তাই উদ্বৃত্ত ইস্পাত সস্তায় রপ্তানি করে।"),
+    [], ["steel", "ironore"], CL("Weak Chinese construction lowers iron-ore prices (NMDC) and floods Asia with cheap steel, pressuring Tata Steel, JSW and SAIL prices in India despite safeguard duties.", "দুর্বল চীনা নির্মাণ লৌহ আকরিকের দাম কমায় (NMDC) ও এশিয়ায় সস্তা ইস্পাত ভাসায়, সুরক্ষা শুল্ক সত্ত্বেও টাটা স্টিল, JSW, SAIL-এর দামে চাপ।")));
+  if (P.IN && P.IN.v >= 55) out.push(CF(1, CL(`India PMI ${num(P.IN.v, 1)} — the strongest of the big economies`, `ভারতের PMI ${num(P.IN.v, 1)} — বড় অর্থনীতিগুলোর মধ্যে সবচেয়ে শক্তিশালী`), CL("India's own metal demand is growing fast.", "ভারতের নিজের ধাতু চাহিদা দ্রুত বাড়ছে।"), ["steel", "cement", "cables", "capgoods"], [], CL("Domestic infrastructure, housing and factories keep Indian steel, cable and capital-goods volumes rising even when China is weak.", "দেশীয় অবকাঠামো, আবাসন ও কারখানা চীন দুর্বল থাকলেও ভারতীয় ইস্পাত, কেবল ও ক্যাপিটাল গুডসের বিক্রি বাড়ায়।")));
+  return out;
+}
+function cMetInd() {
+  const li = D.met.px.li, h = D.met.hist.li || [], out = [];
+  out.push(CF(1, CL("Lithium prices well below the May 2026 peak; 2027 near balance", "লিথিয়ামের দাম মে ২০২৬-এর শীর্ষের অনেক নিচে; ২০২৭ প্রায় ভারসাম্যে"), CL(`Battery cell costs fall${li ? ` (¥${num(li.v, 0)}/t)` : ""}.`, `ব্যাটারি সেলের খরচ কমছে${li ? ` (¥${num(li.v, 0)}/t)` : ""}।`),
+    ["ev", "battery"], [], CL("Cheaper lithium lowers EV and storage-battery costs, helping EV makers' margins and new lithium-cell plants in India.", "সস্তা লিথিয়াম EV ও স্টোরেজ ব্যাটারির খরচ কমায়, EV নির্মাতার মার্জিন ও ভারতের নতুন লিথিয়াম-সেল কারখানাকে সাহায্য করে।")));
+  out.push(CF(1, CL("AI data centres & grids: ~0.5 Mt copper in 2026 → ~1.1 Mt by 2030", "AI ডেটা সেন্টার ও গ্রিড: ২০২৬-এ ~০.৫ Mt তামা → ২০৩০-এ ~১.১ Mt"), CL("Structural, price-insensitive demand for copper, aluminium and power equipment.", "তামা, অ্যালুমিনিয়াম ও বিদ্যুৎ সরঞ্জামের কাঠামোগত, দাম-নিরপেক্ষ চাহিদা।"),
+    ["cables", "power", "capgoods", "hcopper"], [], CL("Data centres and transmission lines need cables, transformers and switchgear — India's cable makers and T&D companies get the volumes.", "ডেটা সেন্টার ও ট্রান্সমিশন লাইনে কেবল, ট্রান্সফর্মার, সুইচগিয়ার লাগে — ভারতের কেবল ও T&D কোম্পানি বিক্রি পায়।")));
+  out.push(CF(-1, CL("LFP batteries replacing nickel/cobalt chemistries", "LFP ব্যাটারি নিকেল/কোবাল্ট রসায়ন সরাচ্ছে"), CL("Slower nickel demand growth.", "নিকেলের চাহিদা বৃদ্ধি ধীর।"), [], ["stainless"], CL("Less battery pull keeps nickel prices capped — good for stainless users, bad for nickel miners (none listed in India).", "ব্যাটারির টান কম থাকায় নিকেলের দাম আটকে থাকে।")));
+  return out;
+}
+function cMetMacro() {
+  const w = Object.fromEntries((D.met.world.NGDP_RPCH || {}).WEOWORLD || []), g26 = w[String(yNow())], g27 = w[String(yNow() + 1)], out = [];
+  if (g26 != null && g27 != null) out.push(g27 >= g26 ? CF(1, CL(`World growth to pick up: ${num(g26, 1)}% → ${num(g27, 1)}%`, `বিশ্ব বৃদ্ধি বাড়বে: ${num(g26, 1)}% → ${num(g27, 1)}%`), CL("Supports metal demand next year.", "আগামী বছর ধাতুর চাহিদা সমর্থিত।"), ["metals", "alu", "zincp"], [], CL("Faster global growth means more building, cars and machinery, all metal-intensive.", "দ্রুত বিশ্ব বৃদ্ধি মানে বেশি নির্মাণ, গাড়ি ও যন্ত্র — সবই ধাতু-নির্ভর।"))
+    : CF(-1, CL(`World growth to slow: ${num(g26, 1)}% → ${num(g27, 1)}%`, `বিশ্ব বৃদ্ধি কমবে: ${num(g26, 1)}% → ${num(g27, 1)}%`), CL("Weaker metal demand ahead.", "সামনে ধাতুর চাহিদা দুর্বল।"), [], ["metals", "steel"], CL("Slower growth cuts metal-intensive spending.", "ধীর বৃদ্ধিতে ধাতু-নির্ভর খরচ কমে।")));
+  const nfp = (D.data || []).find(d => d.id === "us_nfp");
+  if (nfp && nfp.v < 50) out.push(CF(0, CL(`US jobs weak (${num(nfp.v, 0)}K)`, `আমেরিকার চাকরি দুর্বল (${num(nfp.v, 0)}K)`), CL("Fed more likely to cut → weaker dollar, but weaker US demand.", "Fed-এর সুদ কমানোর সম্ভাবনা → দুর্বল ডলার, কিন্তু মার্কিন চাহিদাও দুর্বল।"), ["metals"], ["it"], CL("A weaker dollar makes dollar-priced metals cheaper for other buyers and lifts prices; at the same time slower US hiring is a risk for Indian IT exporters.", "দুর্বল ডলারে অন্যদের জন্য ধাতু সস্তা হয়, দাম বাড়ে; একই সাথে মার্কিন নিয়োগ ধীর হওয়া ভারতীয় আইটি-র ঝুঁকি।")));
+  return out;
+}
+function cMetGeo() {
+  return [CF(1, CL("Gulf aluminium outages + state stockpiling (China, US)", "উপসাগরের অ্যালুমিনিয়াম বন্ধ + রাষ্ট্রীয় মজুত (চীন, আমেরিকা)"), CL("Supply-side support for aluminium and copper prices.", "অ্যালুমিনিয়াম ও তামার দামে জোগান-পক্ষের সমর্থন।"), ["alu", "hcopper", "metals"], ["cables", "auto"], CL("Metal locked in reserves or lost to war is not available to buyers, so producers earn more and users pay more.", "মজুতে আটকে থাকা বা যুদ্ধে হারানো ধাতু ক্রেতার কাছে পৌঁছায় না, তাই উৎপাদক বেশি পায়, ব্যবহারকারী বেশি দেয়।")),
+    CF(-1, CL("China's critical-mineral export controls (suspension ends 27 Jan 2027)", "চীনের ক্রিটিক্যাল খনিজ রপ্তানি নিয়ন্ত্রণ (স্থগিতাদেশ শেষ ২৭ জানু ২০২৭)"), CL("Risk of shortages of rare-earth magnets, graphite and gallium.", "রেয়ার-আর্থ চুম্বক, গ্রাফাইট, গ্যালিয়ামের ঘাটতির ঝুঁকি।"), [], ["ev", "electronics"], CL("Indian EV motors and electronics depend on Chinese magnets and inputs; licences can be delayed at any time.", "ভারতীয় EV মোটর ও ইলেকট্রনিক্স চীনা চুম্বক ও উপাদানে নির্ভর; যেকোনো সময় লাইসেন্স আটকে যেতে পারে।")),
+    CF(0, CL("Possible US tariff on refined copper from 2027", "২০২৭ থেকে পরিশোধিত তামায় সম্ভাব্য মার্কিন শুল্ক"), CL("Copper flows into the US, tightening supply elsewhere.", "তামা আমেরিকায় যায়, অন্যত্র জোগান কমে।"), ["hcopper"], ["cables"], CL("Metal pulled into US warehouses leaves fewer tonnes for Asia, lifting LME and MCX prices.", "মার্কিন গুদামে টানা ধাতু এশিয়ার জন্য কম রাখে, LME ও MCX দাম বাড়ায়।"))];
+}
+function metalView() {
+  const M = D.met;
+  if (!M) return `<h2>⛏ ${W("Metals fundamentals", "ধাতুর মৌলিক বিশ্লেষণ")}</h2><div class="empty">${Ws("Metals data is loading for the first time — it appears after the next update (within an hour).", "প্রথমবার ধাতুর ডেটা লোড হচ্ছে — পরের আপডেটে (এক ঘণ্টার মধ্যে) দেখাবে।")}</div>`;
+  const tiles = `<div class="mtiles">${Object.keys(MET_N).map(metTile).join("")}</div><p class="ev-t">${W(`Live benchmark prices from Trading Economics (copper converted from $/lb to $/t; lithium and steel in Chinese yuan). Updated ${fmtT(M.updated, {hour: "2-digit", minute: "2-digit", day: "numeric", month: "short"})}. Tap a metal to see its trend.`, `Trading Economics-এর লাইভ দাম (তামা $/lb থেকে $/t-এ রূপান্তর; লিথিয়াম ও ইস্পাত চীনা ইউয়ানে)। আপডেট ${fmtT(M.updated, {hour: "2-digit", minute: "2-digit", day: "numeric", month: "short"})}। প্রবণতা দেখতে ধাতুতে ট্যাপ করুন।`)}</p>`;
+  const tabs = `<div class="chips etabs">${MET_V.map(([k, ic, l]) => `<button class="chip" aria-pressed="${MET.view === k}" data-met-v="${k}">${ic} ${ws(l)}</button>`).join("")}</div>`;
+  const body = {sd: () => metSD() + conclusionBox(cMetSD(), {en: "Conclusion — supply & demand", bn: "সিদ্ধান্ত — জোগান ও চাহিদা"}),
+    mfg: () => metMfg() + conclusionBox(cMetMfg(), {en: "Conclusion — factories & construction", bn: "সিদ্ধান্ত — কারখানা ও নির্মাণ"}),
+    ind: () => metInd() + conclusionBox(cMetInd(), {en: "Conclusion — industry trends", bn: "সিদ্ধান্ত — শিল্প প্রবণতা"}),
+    macro: () => metMacro() + conclusionBox(cMetMacro(), {en: "Conclusion — global economy & jobs", bn: "সিদ্ধান্ত — বিশ্ব অর্থনীতি ও চাকরি"}),
+    geo: () => metGeo() + conclusionBox(cMetGeo(), {en: "Conclusion — geopolitics & reserves", bn: "সিদ্ধান্ত — ভূরাজনীতি ও মজুত"})}[MET.view]();
+  return `<h2>⛏ ${W("Metals fundamentals", "ধাতুর মৌলিক বিশ্লেষণ")}</h2>${tiles}${tabs}${body}
+  <div class="note">${W("Live: metal prices (every update), PMIs and China investment (hourly), monthly prices, US construction and IMF growth (twice a day). Research figures (study-group balances, World Bank forecasts, EV sales, policy events) were collected on 5 Dec 2026 — each one links to its source. For study, not investment advice.", "লাইভ: ধাতুর দাম (প্রতি আপডেটে), PMI ও চীনের বিনিয়োগ (প্রতি ঘণ্টায়), মাসিক দাম, মার্কিন নির্মাণ ও IMF বৃদ্ধি (দিনে দুবার)। গবেষণার সংখ্যা (স্টাডি গ্রুপের ভারসাম্য, বিশ্বব্যাংক পূর্বাভাস, EV বিক্রি, নীতি ঘটনা) ৫ ডিসেম্বর ২০২৬-এ সংগ্রহ — প্রতিটির সূত্রে লিংক আছে। পড়ার জন্য, বিনিয়োগ পরামর্শ নয়।")}</div>`;
+}
+
 const V = {
   today() {
     const up = upcoming(), big = up.filter(e => EVENTS[e.id].imp === 3), nx = big[0] || up[0];
@@ -1158,6 +1415,7 @@ const V = {
     <div class="note">${W(`<b>Backwardation</b> = futures cheaper than spot (stocks) or the next contract cheaper than the near one (commodities). <b>Contango</b> = the normal opposite. Basis = (Near − Spot) ÷ Spot. Tap a row for the curve and 20-day history.<br>Stocks: NSE end-of-day file (${D.fut.nse_date || "—"}), updates after about 7 pm IST. Commodities: MCX, delayed, updated hourly. “Liquid only” hides stocks with under ₹10 cr turnover in the near contract.`, `<b>ব্যাকওয়ার্ডেশন</b> = ফিউচার স্পটের চেয়ে সস্তা (শেয়ার) বা নেক্সট কন্ট্র্যাক্ট নিয়ারের চেয়ে সস্তা (কমোডিটি)। <b>কনট্যাঙ্গো</b> = স্বাভাবিক উল্টো অবস্থা। বেসিস = (নিয়ার − স্পট) ÷ স্পট। কার্ভ ও ২০ দিনের ইতিহাস দেখতে সারিতে ট্যাপ করুন।<br>শেয়ার: NSE দিনের শেষের ফাইল (${D.fut.nse_date || "—"}), সন্ধ্যা ~৭টার পর আপডেট। কমোডিটি: MCX, বিলম্বিত, প্রতি ঘণ্টায়। “শুধু লিকুইড” নিয়ার কন্ট্র্যাক্টে ₹১০ কোটির কম টার্নওভারের শেয়ার লুকায়।`)}</div>`;
   },
   eco() { return ecoView(); },
+  metal() { return metalView(); },
   cal() {
     let h = `<h2>🗓️ ${W("Release calendar (IST)", "রিলিজ ক্যালেন্ডার (IST)")}</h2>${chips()}${(() => { const act = Object.entries(ALERTS).filter(([k]) => new Date(k.split("|")[1]) > Date.now() - 5 * 60000);
       return act.length ? `<div class="card alist"><b>🔔 ${Ws("Your alerts", "আপনার অ্যালার্ট")}</b>${act.map(([k, v]) => { const [id, ts] = k.split("|"); return `<div class="arow"><span>${EVENTS[id] ? ws(EVENTS[id].n) : id}<small>${fmtT(ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(ts)} · ${v.mode === "rep3" ? Ws("3 times", "৩ বার") : Ws("one time", "একবার")}</small></span><button class="bell on" data-bell="${esc(k)}">✎</button></div>`; }).join("")}</div>` : `<div class="note" style="margin:6px 0">🔕 ${Ws("Tap the bell on any upcoming release to get an alert before it.", "যেকোনো আসন্ন রিলিজের ঘণ্টায় ট্যাপ করে আগে অ্যালার্ট নিন।")}</div>`; })()}
@@ -1202,6 +1460,7 @@ const NAV = [["today", {en: "Today", bn: "আজ"}, '<path d="M3 11l9-7 9 7v9a1 
   ["sig", {en: "Signals", bn: "সংকেত"}, '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'],
   ["fut", {en: "Futures", bn: "ফিউচার"}, '<path d="M3 17l5-5 4 3 8-8"/><path d="M14 7h6v6"/>'],
   ["eco", {en: "Economy", bn: "অর্থনীতি"}, '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.3 3 14.7 0 18M12 3c-3 3.3-3 14.7 0 18"/>'],
+  ["metal", {en: "Metals", bn: "ধাতু"}, '<path d="M4 18l3-9h10l3 9z"/><path d="M8 9l1.5-4h5L16 9"/>'],
   ["cal", {en: "Calendar", bn: "ক্যালেন্ডার"}, '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],
   ["data", {en: "Data", bn: "ডেটা"}, '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
   ["news", {en: "News", bn: "খবর"}, '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/>'],
@@ -1230,6 +1489,7 @@ function render() {
   const ep = document.getElementById("ecoP"); if (ep) ep.onchange = e => { ECO.p = e.target.value; render(); };
   const ecm = document.getElementById("ecoCm"); if (ecm) ecm.onchange = e => { ECO.cm = e.target.value; render(); };
   const tp = document.getElementById("trdP"); if (tp) tp.onchange = e => { TRD.per = e.target.value; render(); };
+  const mp = document.getElementById("metP"); if (mp) mp.onchange = e => { MET.per = e.target.value; render(); };
   const esp = document.getElementById("ecoSpan"); if (esp) esp.onchange = e => { ECO.span = e.target.value; render(); };
   const fq = document.getElementById("fq");
   if (fq) fq.addEventListener("input", e => { FS.q = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("fq"); n.focus(); n.setSelectionRange(pos, pos); });
@@ -1287,6 +1547,8 @@ document.addEventListener("click", e => {
   if (t.dataset.dslate) { DST.late = !DST.late; render(); return; }
   if (t.dataset.dsref) { t.disabled = true; t.textContent = "…"; J_BUST = Date.now(); load().then(() => { J_BUST = 0; toast(Ws("Data refreshed", "ডেটা রিফ্রেশ হয়েছে")); }); return; }
   if (t.dataset.fisc) { FISC.scen = t.dataset.fisc; render(); return; }
+  if (t.dataset.metV) { MET.view = t.dataset.metV; render(); return; }
+  if (t.dataset.metM) { MET.m = t.dataset.metM; if (!MET_BASE.includes(MET.m) && MET.m !== "fe" && MET.view === "sd" && !MET_BAL_K.includes(MET.m)) MET.view = MET.m === "li" || MET.m === "co" ? "ind" : "mfg"; render(); return; }
   if (t.dataset.ecoV) { ECO.view = t.dataset.ecoV; render(); return; }
   if (t.dataset.ecoSel) { const k = t.dataset.ecoSel; ECO.sel = ECO.sel.includes(k) ? ECO.sel.filter(x => x !== k) : [...ECO.sel, k]; if (!ECO.sel.length) ECO.sel = [k]; render(); return; }
   if (t.dataset.futre) { reloadFut(true); return; }
