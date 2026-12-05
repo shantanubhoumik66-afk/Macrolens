@@ -1374,6 +1374,95 @@ MET_PMI = {"US": "united-states/manufacturing-pmi", "CN": "china/manufacturing-p
            "IN": "india/manufacturing-pmi", "JP": "japan/manufacturing-pmi", "CNN": "china/business-confidence"}
 
 
+# ---------- metal supply-disruption news (5T: mining, smelting/refining, production, exports) ----------
+_DIS = "(strike OR flood OR rain OR halt OR shutdown OR outage OR accident OR protest OR \"force majeure\" OR blockade OR suspend OR curtail OR closure OR landslide OR power)"
+MNEWS_Q = {
+    "cu": ["copper (mine OR smelter OR refinery OR concentrate) " + _DIS, "copper (export OR tariff OR quota OR ban) (Chile OR Peru OR Congo OR Zambia OR Indonesia OR Panama)"],
+    "al": ["(aluminium OR aluminum OR alumina OR bauxite) (smelter OR refinery OR mine OR potline) " + _DIS, "(aluminium OR aluminum OR bauxite) (export ban OR sanction OR rationing OR Guinea)", "(aluminium OR aluminum) (Hormuz OR Gulf OR EGA OR Alba OR Rusal OR Chalco OR Hongqiao OR Hindalco OR Nalco OR Vedanta) (halt OR restore OR outage OR cut OR restart OR damage)"],
+    "zn": ["zinc (mine OR smelter OR refinery) " + _DIS],
+    "ni": ["nickel (mine OR smelter OR ore OR refinery) " + _DIS, "nickel (quota OR RKAB OR export ban OR sanction)"],
+    "pb": ["(\"lead smelter\" OR \"lead mine\" OR \"lead-zinc\" OR \"zinc and lead\") " + _DIS],
+    "sn": ["tin (mine OR smelter OR mining) " + _DIS],
+    "li": ["lithium (mine OR refinery OR lepidolite OR brine) " + _DIS],
+    "co": ["cobalt (mine OR export OR quota OR ban OR Congo) " + _DIS]}
+MNEWS_METAL = {"cu": r"\bcopper\b", "al": r"\b(alumin(i)?um|alumina|bauxite)\b", "zn": r"\bzinc\b", "ni": r"\bnickel\b",
+               "pb": r"\blead[- ](zinc|smelter|mine|concentrate|output|production|refinery)|\bzinc[- ](and[- ])?lead\b|\blead and zinc\b|\blead prices?\b",
+               "sn": r"\btin\b", "li": r"\blithium\b", "co": r"\bcobalt\b"}
+MNEWS_STAGE = [("smelt", r"smelt|refin|alumina\b|cathode|potline|roaster|processing plant|hpal"), ("mine", r"\bmin(e|es|ing)\b|\bore\b|bauxite|concentrate|\bpit\b|deposit|lepidolite|brine"),
+               ("export", r"export|import|tariff|quota|\bban\b|shipment|shipping|\bport\b|sanction|duty|customs|rkab"), ("prod", r"output|production|produc|guidance")]
+MNEWS_CAUSE = [("war", r"missile|drone|military|airstrike|air strike|\bwar\b|attack|iranian strike|bomb|shelling"), ("labour", r"strike|union|worker|labou?r|walkout|wage"), ("weather", r"rain|flood|storm|cyclone|typhoon|drought|landslide|monsoon|snow|earthquake|wildfire|weather|mudslide"),
+               ("accident", r"accident|collapse|fire\b|explosion|fatal|killed|death|leak|safety|tailings"), ("power", r"power|electricity|energy|blackout|rationing|gas shortage"),
+               ("policy", r"\bban\b|quota|tariff|permit|licen[cs]e|royalt|government|regulat|sanction|nationali|rkab|ministry|court"),
+               ("unrest", r"protest|blockade|community|roadblock|unrest|conflict|\bwar\b|attack|militia|rebel|clash"), ("tech", r"maintenance|technical|equipment|upgrade|malfunction")]
+MNEWS_DOWN = r"halt|suspend|shut|closure|clos(e|es|ed|ing)\b|\bstop|\bcut|curtail|disrupt|outage|force majeure|strike|flood|\bban|block|lower|reduc|delay|declar|\bfall|drop|plung|damage|evacuat|threat|warn|idle|slash"
+MNEWS_UP = r"resum\w* (production|operation|output|mining|export|shipment|work|smelting)|(production|operations?|output|exports?|mining|shipments?|smelting) (resum|restart)|restart|reopen|restor|end(s|ed)? (the |a )?strike|strike end|back online|ramp(s|ed)? up|record (output|production)|lift(s|ed)? (the )?(export )?ban|start(s|ed)? production|wage deal|deal (reached|to end)|agreement (reached|to end)"
+MNEWS_CTRY = {"Chile": "CL", "Peru": "PE", "Congo": "CD", "DRC": "CD", "Zambia": "ZM", "Indonesia": "ID", "Philippines": "PH", "Australia": "AU", "China": "CN", "Chinese": "CN", "India": "IN",
+              "Russia": "RU", "Kazakhstan": "KZ", "Mexico": "MX", "Canada": "CA", "Panama": "PA", "Mongolia": "MN", "Bolivia": "BO", "Argentina": "AR", "Zimbabwe": "ZW", "Guinea": "GN",
+              "Brazil": "BR", "United States": "US", "U.S.": "US", "US ": "US", "Iran": "IR", "UAE": "AE", "Emirates": "AE", "Bahrain": "BH", "Saudi": "SA", "Oman": "OM", "Qatar": "QA",
+              "Norway": "NO", "Iceland": "IS", "South Africa": "ZA", "New Caledonia": "NC", "Myanmar": "MM", "Korea": "KR", "Japan": "JP", "Germany": "DE", "Belgium": "BE",
+              "Netherlands": "NL", "Dutch": "NL", "Chilean": "CL", "Peruvian": "PE", "Indonesian": "ID", "Congolese": "CD", "Australian": "AU", "Canadian": "CA", "Russian": "RU",
+              "Zambian": "ZM", "Mexican": "MX", "Brazilian": "BR", "Guinean": "GN", "Philippine": "PH", "Europe": "EU", "EU ": "EU", "Burkina Faso": "BF", "Colombia": "CO", "Thailand": "TH", "Spain": "ES", "Malaysia": "MY", "Vietnam": "VN", "Namibia": "NA", "Tanzania": "TZ", "Ghana": "GH", "Sweden": "SE", "Finland": "FI", "Serbia": "RS", "Ecuador": "EC"}
+MNEWS_CO = {"Codelco": "CL", "Escondida": "CL", "El Teniente": "CL", "Antofagasta": "CL", "Collahuasi": "CL", "Grasberg": "ID", "Freeport": "ID", "Kamoa": "CD", "Ivanhoe": "CD",
+            "Cobre Panama": "PA", "First Quantum": "PA", "Las Bambas": "PE", "Antamina": "PE", "Southern Copper": "PE", "Cerro Verde": "PE", "Rusal": "RU", "Nornickel": "RU", "Norilsk": "RU",
+            "EGA": "AE", "Emirates Global": "AE", "Alba": "BH", "Hindustan Zinc": "IN", "Vedanta": "IN", "Hindalco": "IN", "Nalco": "IN", "Hindustan Copper": "IN", "Korea Zinc": "KR",
+            "Nyrstar": "BE", "Chalco": "CN", "Hongqiao": "CN", "Tsingshan": "ID", "Weda Bay": "ID", "Morowali": "ID", "Oyu Tolgoi": "MN", "Mutanda": "CD", "Tenke": "CD", "Mopani": "ZM",
+            "Konkola": "ZM", "Glencore": "", "BHP": "", "Rio Tinto": "", "Anglo American": "", "Teck": "", "Vale": "", "Boliden": "SE", "Trafigura": "", "Pilbara": "AU", "Albemarle": "",
+            "SQM": "CL", "CATL": "CN", "Yichun": "CN", "Jiangxi Copper": "CN", "Zijin": "CN", "Alcoa": "", "South32": "", "Century Aluminum": "US", "Highland Valley": "CA", "Aurubis": "DE", "Budel": "NL", "Kakula": "CD", "Mount Isa": "AU", "Olympic Dam": "AU", "Simandou": "GN", "Bauxite Hills": "AU"}
+
+
+_MRX = {k: re.compile(v, re.I) for k, v in MNEWS_METAL.items()}
+
+
+def mnews_classify(title):
+    """Is this headline about a physical supply problem (or its end) for a metal? Returns tags or None."""
+    ms = [x for x, r in _MRX.items() if r.search(title)]
+    if not ms: return None  # the metal must be named in the headline
+    if re.search(r"\bprice|futures|\bETF|stocks? to (buy|watch)|shares (rise|fall|jump)|rall(y|ies)|outlook|forecast|week ahead", title, re.I) and not re.search(r"strike|flood|halt|ban|shut|suspend|outage|disrupt|force majeure|blockade|accident|quota", title, re.I):
+        return None  # price commentary, not a supply event
+    st = next((a for a, r in MNEWS_STAGE if re.search(r, title, re.I)), None)
+    ca = next((a for a, r in MNEWS_CAUSE if re.search(r, title, re.I)), None)
+    d = 1 if re.search(MNEWS_UP, title, re.I) else (-1 if re.search(MNEWS_DOWN, title, re.I) else 0)
+    if d == 0 and ca not in ("labour", "weather", "accident", "power", "war", "unrest"): return None
+    if not st and not ca: return None
+    cc = sorted({c for n_, c in MNEWS_CTRY.items() if re.search(r"(?<![A-Za-z])" + re.escape(n_.strip()) + r"(?![a-z])", title)})
+    co = next((n_ for n_ in MNEWS_CO if re.search(r"(?<![A-Za-z])" + re.escape(n_) + r"(?![a-z])", title)), None)
+    if co and MNEWS_CO[co] and MNEWS_CO[co] not in cc: cc.append(MNEWS_CO[co])
+    return {"m": ms, "st": st or "prod", "ca": ca, "d": d, "cc": cc, "co": co}
+
+
+def fetch_metal_news(M):
+    old = {}
+    for x in M.get("news", []):  # re-check kept headlines with the current rules
+        c = mnews_classify(x["t"]) if (NOW - datetime.fromisoformat(x["ts"])).days <= 21 else None
+        if c: x.update(c); old[x["k"]] = x
+    n_ok = 0
+    for m, qs in MNEWS_Q.items():
+        for q in qs:
+            try:
+                url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": q + " when:14d", "hl": "en-IN", "gl": "IN", "ceid": "IN:en"})
+                for title, link, src, ts in parse_rss(get(url, tries=1)):
+                    if src and title.endswith(" - " + src): title = title[: -len(src) - 3]
+                    k = re.sub(r"[^a-z0-9]", "", title.lower())[:90]
+                    if not k or not link.startswith("http"): continue
+                    c = mnews_classify(title)
+                    if not c: continue
+                    it = old.get(k) or {"k": k, "t": title, "u": link, "s": src or "News", "ts": ts}
+                    c["m"] = sorted(set(it.get("m", [])) | set(c["m"])); it.update(c)
+                    old[k] = it
+                n_ok += 1
+            except Exception as e:
+                bad("metals:news " + m, e)
+            time.sleep(.5)
+    items = sorted(old.values(), key=lambda x: x["ts"], reverse=True)
+    keep, cnt = [], {}
+    for x in items:
+        if all(cnt.get(m, 0) >= 45 for m in x["m"]): continue
+        for m in x["m"]: cnt[m] = cnt.get(m, 0) + 1
+        keep.append(x)
+    M["news"] = keep; M["news_ts"] = NOW.isoformat()
+    ok("metals:news", f"{len(keep)} supply headlines from {n_ok} searches")
+
+
 def fetch_metals():
     prev = load_prev("metals.json")
     try:
@@ -1382,7 +1471,7 @@ def fetch_metals():
         age = 99
     M = {"updated": NOW.isoformat(), "px": prev.get("px", {}), "hist": prev.get("hist", {}), "mon": prev.get("mon", {}),
          "pmi": prev.get("pmi", {}), "pmih": prev.get("pmih", {}), "cons": prev.get("cons", {}), "cnh": prev.get("cnh", {}),
-         "world": prev.get("world", {}), "slow_ts": prev.get("slow_ts")}
+         "world": prev.get("world", {}), "slow_ts": prev.get("slow_ts"), "news": prev.get("news", []), "news_ts": prev.get("news_ts")}
     if prev and FAST:
         save("metals.json", prev); return
 
@@ -1409,6 +1498,11 @@ def fetch_metals():
     except Exception as e:
         bad("metals:prices", e)
 
+    if not prev or age >= 0.9 or FORCE or not M.get("news"):
+        try:
+            fetch_metal_news(M)
+        except Exception as e:
+            bad("metals:news", e)
     if not prev or age >= 0.9 or FORCE:
         def pmis():
             for c, path in MET_PMI.items():

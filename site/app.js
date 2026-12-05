@@ -1136,7 +1136,7 @@ setInterval(alertTick, 10000);
 const MET = {view: "sd", m: "cu", per: "y"};
 const MET_V = [["sd", "⚖️", {en: "1 · Supply & demand", bn: "১ · জোগান ও চাহিদা"}], ["mfg", "🏭", {en: "2 · Factories & construction", bn: "২ · কারখানা ও নির্মাণ"}],
   ["ind", "🔋", {en: "3 · Industry trends", bn: "৩ · শিল্প প্রবণতা"}], ["macro", "🌍", {en: "4 · Global economy & jobs", bn: "৪ · বিশ্ব অর্থনীতি ও চাকরি"}],
-  ["geo", "🛡", {en: "5 · Geopolitics & reserves", bn: "৫ · ভূরাজনীতি ও মজুত"}]];
+  ["geo", "🛡", {en: "5 · Geopolitics & reserves", bn: "৫ · ভূরাজনীতি ও মজুত"}], ["news", "📰", {en: "6 · Supply news", bn: "৬ · জোগানের খবর"}]];
 const MET_N = {cu: {en: "Copper", bn: "তামা", mcx: "COPPER"}, al: {en: "Aluminium", bn: "অ্যালুমিনিয়াম", mcx: "ALUMINIUM"}, zn: {en: "Zinc", bn: "দস্তা", mcx: "ZINC"},
   ni: {en: "Nickel", bn: "নিকেল", mcx: "NICKEL"}, pb: {en: "Lead", bn: "সিসা", mcx: "LEAD"}, sn: {en: "Tin", bn: "টিন"}, li: {en: "Lithium", bn: "লিথিয়াম"},
   co: {en: "Cobalt", bn: "কোবাল্ট"}, fe: {en: "Iron ore", bn: "লৌহ আকরিক"}, st: {en: "Steel (China rebar)", bn: "ইস্পাত (চীন রিবার)"}};
@@ -1373,6 +1373,87 @@ function cMetGeo() {
     CF(-1, CL("China's critical-mineral export controls (suspension ends 27 Jan 2027)", "চীনের ক্রিটিক্যাল খনিজ রপ্তানি নিয়ন্ত্রণ (স্থগিতাদেশ শেষ ২৭ জানু ২০২৭)"), CL("Risk of shortages of rare-earth magnets, graphite and gallium.", "রেয়ার-আর্থ চুম্বক, গ্রাফাইট, গ্যালিয়ামের ঘাটতির ঝুঁকি।"), [], ["ev", "electronics"], CL("Indian EV motors and electronics depend on Chinese magnets and inputs; licences can be delayed at any time.", "ভারতীয় EV মোটর ও ইলেকট্রনিক্স চীনা চুম্বক ও উপাদানে নির্ভর; যেকোনো সময় লাইসেন্স আটকে যেতে পারে।")),
     CF(0, CL("Possible US tariff on refined copper from 2027", "২০২৭ থেকে পরিশোধিত তামায় সম্ভাব্য মার্কিন শুল্ক"), CL("Copper flows into the US, tightening supply elsewhere.", "তামা আমেরিকায় যায়, অন্যত্র জোগান কমে।"), ["hcopper"], ["cables"], CL("Metal pulled into US warehouses leaves fewer tonnes for Asia, lifting LME and MCX prices.", "মার্কিন গুদামে টানা ধাতু এশিয়ার জন্য কম রাখে, LME ও MCX দাম বাড়ায়।"))];
 }
+
+/* ---------- 6 · supply-disruption news by metal (5T: mining, smelting/refining, production, exports) ---------- */
+const MN = {m: "cu", f: "all", st: "all"};
+const MN_METALS = ["cu", "al", "zn", "ni", "pb", "sn", "li", "co"];
+const MN_STAGE = {mine: ["⛏", {en: "Ore mining", bn: "আকরিক খনন"}], smelt: ["🔥", {en: "Smelting / refining", bn: "গলানো / পরিশোধন"}], prod: ["🏭", {en: "Production / output", bn: "উৎপাদন"}], export: ["🚢", {en: "Export / trade", bn: "রপ্তানি / বাণিজ্য"}]};
+const MN_CAUSE = {labour: ["👷", {en: "Labour strike", bn: "শ্রমিক ধর্মঘট"}], weather: ["🌧", {en: "Weather / rain / flood", bn: "আবহাওয়া / বৃষ্টি / বন্যা"}], accident: ["⚠️", {en: "Accident", bn: "দুর্ঘটনা"}],
+  power: ["⚡", {en: "Power / energy cost", bn: "বিদ্যুৎ / জ্বালানি খরচ"}], policy: ["📜", {en: "Govt policy / ban / quota", bn: "সরকারি নীতি / নিষেধ / কোটা"}], unrest: ["✊", {en: "Protest / blockade", bn: "বিক্ষোভ / অবরোধ"}],
+  war: ["💥", {en: "War / attack", bn: "যুদ্ধ / হামলা"}], tech: ["🔧", {en: "Maintenance / technical", bn: "রক্ষণাবেক্ষণ / যান্ত্রিক"}]};
+/* the 5T key countries (from the Base Metals chapter) — a disruption there matters more */
+const MN_5T = {cu: ["CL", "PE", "AU", "CA", "CN", "CD", "JP", "ZM", "ID", "PA"], al: ["AU", "GN", "CN", "IN", "RU", "CA", "AE", "BH"], zn: ["CN", "AU", "KR", "IN", "CA", "PE", "BO", "NL", "BE"],
+  ni: ["ID", "RU", "CN", "PH", "AU", "BR", "NC"], pb: ["CN", "PE", "MX", "US", "KR", "IN", "AU"], sn: ["CN", "ID", "MM", "PE", "BO", "BR"], li: ["AU", "CL", "CN", "AR", "ZW"], co: ["CD", "ID", "AU", "CN"]};
+const MN_5TTXT = {
+  cu: L2("Ore: Chile, Peru, Australia, Canada · Refining: China (~45%), Chile, DR Congo, Japan · Exporters: Chile, Peru, Australia, Canada · Companies: Codelco, Glencore · Smelters: Guixi (Jiangxi Copper), Birla Copper (Hindalco)", "আকরিক: চিলি, পেরু, অস্ট্রেলিয়া, কানাডা · পরিশোধন: চীন (~৪৫%), চিলি, DR কঙ্গো, জাপান · রপ্তানিকারক: চিলি, পেরু, অস্ট্রেলিয়া, কানাডা · কোম্পানি: Codelco, Glencore · স্মেল্টার: Guixi, Birla Copper (Hindalco)"),
+  al: L2("Bauxite: Australia, Guinea, China · Refining/smelting: China (>50%), India, Russia, Canada · Exporters: Canada, UAE, Russia · Companies: China Hongqiao, Chalco, Rusal, Rio Tinto · Smelters: EGA (Dubai)", "বক্সাইট: অস্ট্রেলিয়া, গিনি, চীন · পরিশোধন: চীন (৫০%+), ভারত, রাশিয়া, কানাডা · রপ্তানিকারক: কানাডা, UAE, রাশিয়া · কোম্পানি: China Hongqiao, Chalco, Rusal, Rio Tinto · স্মেল্টার: EGA (দুবাই)"),
+  zn: L2("Ore: China, Australia · Refining: China, South Korea, India, Canada · Exporters: Australia, Peru, Bolivia · Companies: Glencore, Hindustan Zinc · Smelters: Korea Zinc, Nyrstar (Belgium/Netherlands)", "আকরিক: চীন, অস্ট্রেলিয়া · পরিশোধন: চীন, দক্ষিণ কোরিয়া, ভারত, কানাডা · রপ্তানিকারক: অস্ট্রেলিয়া, পেরু, বলিভিয়া · কোম্পানি: Glencore, হিন্দুস্তান জিঙ্ক · স্মেল্টার: Korea Zinc, Nyrstar"),
+  ni: L2("Ore: Indonesia, Russia · Refining: Indonesia (over half), China, Russia, Philippines · Exporters: Indonesia, Philippines, Australia · Companies: Vale, Nornickel", "আকরিক: ইন্দোনেশিয়া, রাশিয়া · পরিশোধন: ইন্দোনেশিয়া (অর্ধেকের বেশি), চীন, রাশিয়া, ফিলিপিন্স · রপ্তানিকারক: ইন্দোনেশিয়া, ফিলিপিন্স, অস্ট্রেলিয়া · কোম্পানি: Vale, Nornickel"),
+  pb: L2("Ore: China, Peru, Mexico, US · Refining: China (~43%), US, South Korea, India · Exporters: Peru, Mexico, Australia · Companies: Glencore, BHP · Smelters: Glencore, Hindustan Zinc. Mined together with zinc — zinc-mine problems hit lead too.", "আকরিক: চীন, পেরু, মেক্সিকো, আমেরিকা · পরিশোধন: চীন (~৪৩%), আমেরিকা, দ. কোরিয়া, ভারত · রপ্তানিকারক: পেরু, মেক্সিকো, অস্ট্রেলিয়া · কোম্পানি: Glencore, BHP · দস্তার সাথে একসাথে খনন — দস্তা-খনির সমস্যা সিসাতেও লাগে।"),
+  sn: L2("Main supply: China, Indonesia, Myanmar (Wa State), Peru, Bolivia, Brazil.", "প্রধান জোগান: চীন, ইন্দোনেশিয়া, মিয়ানমার (Wa রাজ্য), পেরু, বলিভিয়া, ব্রাজিল।"),
+  li: L2("Main supply: Australia (hard rock), Chile & Argentina (brine), China (lepidolite + refining), Zimbabwe.", "প্রধান জোগান: অস্ট্রেলিয়া (হার্ড রক), চিলি ও আর্জেন্টিনা (ব্রাইন), চীন (লেপিডোলাইট + পরিশোধন), জিম্বাবুয়ে।"),
+  co: L2("Main supply: DR Congo (~70%), Indonesia, Australia; refining mostly in China.", "প্রধান জোগান: DR কঙ্গো (~৭০%), ইন্দোনেশিয়া, অস্ট্রেলিয়া; পরিশোধন বেশির ভাগ চীনে।")};
+const MN_STOCK = {cu: [["hcopper"], ["cables", "durables"]], al: [["alu"], ["auto", "durables"]], zn: [["zincp"], ["steel"]], ni: [[], ["stainless", "battery"]], pb: [["zincp"], ["battery"]],
+  sn: [[], ["electronics"]], li: [[], ["battery", "ev"]], co: [[], ["battery", "ev"]]};
+const flagOf = c => c === "EU" ? "🇪🇺" : c && c.length === 2 ? String.fromCodePoint(...[...c].map(ch => 127397 + ch.charCodeAt(0))) : "";
+const ctryName = c => { try { return new Intl.DisplayNames([S.lang === "en" ? "en" : "bn"], {type: "region"}).of(c) || c; } catch (e) { return c; } };
+function mnEvents(m) {  // cluster near-identical headlines into one event
+  const words = t => new Set(t.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(w => w.length > 3 && !/^(says|said|after|amid|with|from|over|into|this|that|their|will)$/.test(w)));
+  const ev = [];
+  for (const x of ((D.met && D.met.news) || []).filter(x => x.m.includes(m)).sort((a, b) => b.ts.localeCompare(a.ts))) {
+    const w = words(x.t);
+    const hit = ev.find(e => { if (e.d !== x.d) return false; let n = 0; for (const z of w) if (e.w.has(z)) n++; return n / Math.min(w.size, e.w.size || 1) >= .5 || (n >= 3 && e.cc.join() === x.cc.join() && e.cc.length); });
+    if (hit) { hit.more.push(x); for (const z of w) hit.w.add(z); } else ev.push(Object.assign({}, x, {w, more: []}));
+  }
+  return ev;
+}
+function mnScore(m, ev) {
+  const now = Date.now(), key = MN_5T[m] || [];
+  let sc = 0;
+  for (const e of ev) { const age = (now - new Date(e.ts)) / 864e5, w = (age <= 3 ? 1 : age <= 7 ? .7 : .4) * (e.cc.some(c => key.includes(c)) ? 1.3 : 1) * (1 + Math.min(e.more.length, 4) * .15);
+    sc += e.d < 0 ? w : e.d > 0 ? -.8 * w : .25 * w; }
+  return sc;
+}
+const mnLevel = sc => sc >= 3 ? ["high", Ws("HIGH supply risk", "জোগান ঝুঁকি বেশি"), "🔴"] : sc >= 1.2 ? ["mid", Ws("MEDIUM supply risk", "জোগান ঝুঁকি মাঝারি"), "🟡"] : sc <= -1 ? ["low", Ws("Supply recovering", "জোগান ফিরছে"), "🟢"] : ["low", Ws("LOW supply risk", "জোগান ঝুঁকি কম"), "🟢"];
+function mnSummary(m, ev) {
+  const dn = ev.filter(e => e.d < 0), upv = ev.filter(e => e.d > 0), sc = mnScore(m, ev), [cls, lvl, dot] = mnLevel(sc), key = MN_5T[m] || [];
+  const cnt = (arr, f) => { const o = {}; arr.forEach(e => [].concat(f(e) || []).forEach(k => { if (k) o[k] = (o[k] || 0) + 1; })); return Object.entries(o).sort((a, b) => b[1] - a[1]); };
+  const stg = cnt(dn.length ? dn : ev, e => e.st), cau = cnt(dn.length ? dn : ev, e => e.ca), ctr = cnt(dn.length ? dn : ev, e => e.cc);
+  const nm = ws(MET_N[m]), list = (a, f, n = 3) => a.slice(0, n).map(([k, v]) => f(k) + " (" + v + ")").join(", ");
+  const stTxt = list(stg, k => MN_STAGE[k][0] + " " + ws(MN_STAGE[k][1]), 2), caTxt = list(cau, k => MN_CAUSE[k][0] + " " + ws(MN_CAUSE[k][1])), ctTxt = list(ctr, k => flagOf(k) + " " + ctryName(k) + (key.includes(k) ? "★" : ""));
+  const [pos, neg] = MN_STOCK[m] || [[], []], secs = ks => ks.map(k => SEC[k] ? `${ws(SEC[k][0])} (${SEC[k][1]})` : "").filter(Boolean).join("; ");
+  const head = !ev.length ? Ws(`No supply-problem headlines for ${nm} in the last 14 days.`, `গত ১৪ দিনে ${nm}-এর জোগান সমস্যার কোনো খবর নেই।`)
+    : W(`Last 14 days: <b>${dn.length}</b> supply-disruption event${dn.length === 1 ? "" : "s"} and <b>${upv.length}</b> restart/recovery event${upv.length === 1 ? "" : "s"} for ${nm}.`, `গত ১৪ দিনে ${nm}-এর <b>${dn.length}</b>টি জোগান-বিঘ্নের ঘটনা ও <b>${upv.length}</b>টি পুনরায় চালু/উদ্ধারের ঘটনা।`);
+  const where = ev.length ? `<p>📍 ${Ws("Where in the chain", "শৃঙ্খলের কোথায়")}: ${stTxt || "—"}<br>🌍 ${Ws("Countries", "দেশ")}: ${ctTxt || Ws("not named", "উল্লেখ নেই")}<br>🔎 ${Ws("Causes", "কারণ")}: ${caTxt || Ws("mixed", "মিশ্র")}</p>` : "";
+  const mean = cls === "high" || cls === "mid" ? W(`<b>What it means:</b> less ${nm} reaching the market → supply ↓ while demand stays → <b class="up">prices supported (bullish)</b>. A problem in a ★ key 5T country matters most.`, `<b>মানে:</b> বাজারে কম ${nm} আসছে → জোগান ↓, চাহিদা একই → <b class="up">দামে সমর্থন (Bullish)</b>। ★ চিহ্নিত মূল 5T দেশে সমস্যা সবচেয়ে গুরুত্বপূর্ণ।`)
+    : sc <= -1 ? W(`<b>What it means:</b> mines/smelters are coming back → supply ↑ → <b class="dn">pressure on prices (bearish)</b>.`, `<b>মানে:</b> খনি/স্মেল্টার আবার চালু হচ্ছে → জোগান ↑ → <b class="dn">দামে চাপ (Bearish)</b>।`)
+    : W(`<b>What it means:</b> no major supply shock right now — price follows demand (factories, China, dollar).`, `<b>মানে:</b> এখন বড় জোগান-ধাক্কা নেই — দাম চাহিদা মেনে চলবে (কারখানা, চীন, ডলার)।`);
+  const stocks = (cls === "high" || cls === "mid") && (pos.length || neg.length) ? `<p>${pos.length ? `▲ ${Ws("May gain", "লাভ হতে পারে")}: ${secs(pos)}<br>` : ""}${neg.length ? `▼ ${Ws("Cost pressure", "খরচের চাপ")}: ${secs(neg)}` : ""}</p>` : "";
+  return `<div class="card mnsum ${cls}"><div class="sh">${dot} ${ws(MET_N[m])} — ${lvl}</div><p>${head}</p>${where}<p>${mean}</p>${stocks}</div>`;
+}
+function metNews() {
+  const M = D.met || {}, m = MN.m, ev = mnEvents(m);
+  const chips = `<div class="chips">${MN_METALS.map(k => { const e = mnEvents(k), lv = mnLevel(mnScore(k, e)); return `<button class="chip" aria-pressed="${k === m}" data-mn-m="${k}">${lv[2]} ${ws(MET_N[k])} · ${e.filter(x => x.d < 0).length}</button>`; }).join("")}</div>`;
+  const dn = ev.filter(e => e.d < 0), base = dn.length ? dn : ev;
+  const stc = Object.keys(MN_STAGE).map(k => [k, base.filter(e => e.st === k).length]), mx = Math.max(1, ...stc.map(x => x[1]));
+  const bars = `<div class="card"><div class="sh">🔗 ${Ws("Where the supply chain is hit (5T)", "সরবরাহ শৃঙ্খলের কোথায় আঘাত (5T)")}</div>${stc.map(([k, v]) => `<div class="hbarrow"><span>${MN_STAGE[k][0]} ${ws(MN_STAGE[k][1])}</span><i style="width:${v / mx * 100}%;background:${v ? "var(--dn)" : "var(--line)"}"></i><b>${v}</b></div>`).join("")}
+    <div class="mnctry">${(() => { const o = {}; base.forEach(e => e.cc.forEach(c => o[c] = (o[c] || 0) + 1)); return Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([c, n]) => `<span class="chip">${flagOf(c)} ${esc(ctryName(c))}${(MN_5T[m] || []).includes(c) ? " ★" : ""} · ${n}</span>`).join("") || `<span class="ev-t">${Ws("No country named yet", "এখনও কোনো দেশের নাম নেই")}</span>`; })()}</div>
+    <p class="ev-t">★ = ${Ws("a key 5T country for this metal (big miner, refiner or exporter)", "এই ধাতুর মূল 5T দেশ (বড় খনি, পরিশোধন বা রপ্তানিকারক)")}</p></div>`;
+  const f = ev.filter(e => (MN.f === "all" || (MN.f === "dn" ? e.d < 0 : MN.f === "up" ? e.d > 0 : e.d === 0)) && (MN.st === "all" || e.st === MN.st));
+  const fc = (k, v, l) => `<button class="chip" aria-pressed="${MN[k] === v}" data-mn-f="${k}|${v}">${l}</button>`;
+  const ago = ts => { const h = (Date.now() - new Date(ts)) / 36e5; return h < 1 ? Ws("just now", "এইমাত্র") : h < 24 ? Ws(Math.round(h) + "h ago", Math.round(h) + " ঘণ্টা আগে") : Ws(Math.round(h / 24) + "d ago", Math.round(h / 24) + " দিন আগে"); };
+  const item = e => `<div class="mnitem ${e.d < 0 ? "dn" : e.d > 0 ? "up" : ""}"><div class="mntags"><span class="mnimp">${e.d < 0 ? Ws("▼ supply → price ▲", "▼ জোগান → দাম ▲") : e.d > 0 ? Ws("▲ supply back → price ▼", "▲ জোগান ফিরছে → দাম ▼") : Ws("• watch", "• নজর রাখুন")}</span><span>${MN_STAGE[e.st][0]} ${ws(MN_STAGE[e.st][1])}</span>${e.ca ? `<span>${MN_CAUSE[e.ca][0]} ${ws(MN_CAUSE[e.ca][1])}</span>` : ""}${e.cc.map(c => `<span>${flagOf(c)} ${esc(ctryName(c))}${(MN_5T[m] || []).includes(c) ? " ★" : ""}</span>`).join("")}</div>
+    <a href="${esc(e.u)}" target="_blank" rel="noopener" class="mnt">${esc(e.t)} ↗</a><div class="ev-t">${esc(e.s)} · ${ago(e.ts)}${e.more.length ? ` · ${Ws("also reported by", "আরও যারা লিখেছে")} ${e.more.slice(0, 4).map(x => `<a href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.s)}</a>`).join(", ")}${e.more.length > 4 ? " +" + (e.more.length - 4) : ""}` : ""}</div></div>`;
+  return `${chips}<p class="ev-t">${Ws("The number on each metal = supply-disruption events in the last 14 days. Pick a metal to see only its news.", "প্রতিটি ধাতুর সংখ্যা = গত ১৪ দিনে জোগান-বিঘ্নের ঘটনা। শুধু সেই ধাতুর খবর দেখতে ধাতু বাছুন।")}</p>
+  ${mnSummary(m, ev)}${bars}
+  <div class="card"><div class="sh">📰 ${Ws("Supply news", "জোগানের খবর")} — ${ws(MET_N[m])}</div>
+  <div class="chips">${fc("f", "all", Ws("All", "সব") + " · " + ev.length)}${fc("f", "dn", "🔴 " + Ws("Disruptions", "বিঘ্ন") + " · " + dn.length)}${fc("f", "up", "🟢 " + Ws("Restarts", "আবার চালু") + " · " + ev.filter(e => e.d > 0).length)}${fc("f", "w", "• " + Ws("Watch", "নজর") + " · " + ev.filter(e => e.d === 0).length)}</div>
+  <div class="chips">${fc("st", "all", Ws("All stages", "সব ধাপ"))}${Object.entries(MN_STAGE).map(([k, v]) => fc("st", k, v[0] + " " + ws(v[1]))).join("")}</div>
+  ${f.length ? f.map(item).join("") : `<div class="empty">${Ws("Nothing here for this filter.", "এই ফিল্টারে কিছু নেই।")}</div>`}</div>
+  <div class="card"><div class="sh">🗺 ${Ws("5T — where", "5T — কোথা থেকে")} ${ws(MET_N[m])} ${Ws("comes from", "আসে")}</div><p>${MN_5TTXT[m] ? W(MN_5TTXT[m].en, MN_5TTXT[m].bn) : ""}</p><p class="ev-t">${Ws("From your Base Metals chapter. A strike, flood, power cut, accident or export ban in these places cuts supply.", "আপনার Base Metals অধ্যায় থেকে। এসব জায়গায় ধর্মঘট, বন্যা, বিদ্যুৎ বিভ্রাট, দুর্ঘটনা বা রপ্তানি নিষেধ জোগান কমায়।")}</p></div>
+  <div class="note">${W(`Headlines are collected automatically every hour from Google News (searches for mine, smelter and refinery strikes, floods, outages, accidents, protests and export bans) and tagged by keywords — tap a headline to read the full story. Updated ${M.news_ts ? fmtT(M.news_ts, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "—"}. The tags are automatic, so check the story before trading. For study, not investment advice.`, `শিরোনাম প্রতি ঘণ্টায় Google News থেকে নিজে থেকে সংগ্রহ হয় (খনি, স্মেল্টার ও রিফাইনারিতে ধর্মঘট, বন্যা, বিভ্রাট, দুর্ঘটনা, বিক্ষোভ ও রপ্তানি নিষেধের খোঁজ) এবং কীওয়ার্ড দিয়ে ট্যাগ হয় — পুরো খবর পড়তে শিরোনামে ট্যাপ করুন। আপডেট ${M.news_ts ? fmtT(M.news_ts, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "—"}। ট্যাগ স্বয়ংক্রিয়, ট্রেডের আগে খবরটা পড়ে নিন। পড়ার জন্য, বিনিয়োগ পরামর্শ নয়।`)}</div>`;
+}
+
 function metalView() {
   const M = D.met;
   if (!M) return `<h2>⛏ ${W("Metals fundamentals", "ধাতুর মৌলিক বিশ্লেষণ")}</h2><div class="empty">${Ws("Metals data is loading for the first time — it appears after the next update (within an hour).", "প্রথমবার ধাতুর ডেটা লোড হচ্ছে — পরের আপডেটে (এক ঘণ্টার মধ্যে) দেখাবে।")}</div>`;
@@ -1382,7 +1463,8 @@ function metalView() {
     mfg: () => metMfg() + conclusionBox(cMetMfg(), {en: "Conclusion — factories & construction", bn: "সিদ্ধান্ত — কারখানা ও নির্মাণ"}),
     ind: () => metInd() + conclusionBox(cMetInd(), {en: "Conclusion — industry trends", bn: "সিদ্ধান্ত — শিল্প প্রবণতা"}),
     macro: () => metMacro() + conclusionBox(cMetMacro(), {en: "Conclusion — global economy & jobs", bn: "সিদ্ধান্ত — বিশ্ব অর্থনীতি ও চাকরি"}),
-    geo: () => metGeo() + conclusionBox(cMetGeo(), {en: "Conclusion — geopolitics & reserves", bn: "সিদ্ধান্ত — ভূরাজনীতি ও মজুত"})}[MET.view]();
+    geo: () => metGeo() + conclusionBox(cMetGeo(), {en: "Conclusion — geopolitics & reserves", bn: "সিদ্ধান্ত — ভূরাজনীতি ও মজুত"}),
+    news: () => metNews()}[MET.view]();
   return `<h2>⛏ ${W("Metals fundamentals", "ধাতুর মৌলিক বিশ্লেষণ")}</h2>${tiles}${tabs}${body}
   <div class="note">${W("Live: metal prices (every update), PMIs and China investment (hourly), monthly prices, US construction and IMF growth (twice a day). Research figures (study-group balances, World Bank forecasts, EV sales, policy events) were collected on 5 Dec 2026 — each one links to its source. For study, not investment advice.", "লাইভ: ধাতুর দাম (প্রতি আপডেটে), PMI ও চীনের বিনিয়োগ (প্রতি ঘণ্টায়), মাসিক দাম, মার্কিন নির্মাণ ও IMF বৃদ্ধি (দিনে দুবার)। গবেষণার সংখ্যা (স্টাডি গ্রুপের ভারসাম্য, বিশ্বব্যাংক পূর্বাভাস, EV বিক্রি, নীতি ঘটনা) ৫ ডিসেম্বর ২০২৬-এ সংগ্রহ — প্রতিটির সূত্রে লিংক আছে। পড়ার জন্য, বিনিয়োগ পরামর্শ নয়।")}</div>`;
 }
@@ -1630,6 +1712,8 @@ document.addEventListener("click", e => {
   if (t.dataset.dsref) { t.disabled = true; t.textContent = "…"; J_BUST = Date.now(); load().then(() => { J_BUST = 0; toast(Ws("Data refreshed", "ডেটা রিফ্রেশ হয়েছে")); }); return; }
   if (t.dataset.fisc) { FISC.scen = t.dataset.fisc; render(); return; }
   if (t.dataset.metV) { MET.view = t.dataset.metV; render(); return; }
+  if (t.dataset.mnM) { MN.m = t.dataset.mnM; MN.f = "all"; MN.st = "all"; render(); return; }
+  if (t.dataset.mnF) { const [k, v] = t.dataset.mnF.split("|"); MN[k] = v; render(); return; }
   if (t.dataset.metM) { MET.m = t.dataset.metM; if (!MET_BASE.includes(MET.m) && MET.m !== "fe" && MET.view === "sd" && !MET_BAL_K.includes(MET.m)) MET.view = MET.m === "li" || MET.m === "co" ? "ind" : "mfg"; render(); return; }
   if (t.dataset.ecoV) { ECO.view = t.dataset.ecoV; render(); return; }
   if (t.dataset.ecoSel) { const k = t.dataset.ecoSel; ECO.sel = ECO.sel.includes(k) ? ECO.sel.filter(x => x !== k) : [...ECO.sel, k]; if (!ECO.sel.length) ECO.sel = [k]; render(); return; }
