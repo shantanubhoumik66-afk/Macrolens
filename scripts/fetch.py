@@ -807,7 +807,7 @@ def _nse_rows(prev):
     for k in range(0, 9):
         d = today - timedelta(days=k)
         if d.weekday() >= 5: continue
-        if prev.get("nse_date") == d.isoformat():
+        if prev.get("nse_date") == d.isoformat() and any(x.get("lot") for x in prev.get("items", []) if x.get("t") != "com"):
             return d, None  # already have the newest file
         url = f"https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{d:%Y%m%d}_F_0000.csv.zip"
         try:
@@ -914,7 +914,8 @@ def fetch_futures():
                 dte = max(1, (date.fromisoformat(cs[0]["x"]) - d).days)
                 cv = (cs[1]["p"] - cs[0]["p"]) / cs[0]["p"] * 100 if len(cs) > 1 else None
                 o = old.get(sym, {})
-                out["items"].append({"s": sym, "t": "idx" if rs[0]["FinInstrmTp"] == "IDF" else "stk", "spot": spot, "c": cs,
+                lot = int(fnum(rs[0].get("NewBrdLotQty")) or 0) or None
+                out["items"].append({"s": sym, "t": "idx" if rs[0]["FinInstrmTp"] == "IDF" else "stk", "spot": spot, "c": cs, "lot": lot,
                                      "b": round(b, 3), "ann": round(b * 365 / dte, 2), "cv": None if cv is None else round(cv, 3), "dte": dte,
                                      "st": _status(b), "was": o.get("st") if o.get("d") != day else o.get("was"), "d": day,
                                      "h": _hist(old, sym, day, b)})
