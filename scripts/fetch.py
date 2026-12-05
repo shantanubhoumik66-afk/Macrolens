@@ -1364,9 +1364,100 @@ def fetch_trade():
     save("trade.json", T)
 
 
+MET_TE = {"cu": ("commodity/copper", "Copper"), "al": ("commodity/aluminum", "Aluminium"), "zn": ("commodity/zinc", "Zinc"),
+          "ni": ("commodity/nickel", "Nickel"), "pb": ("commodity/lead", "Lead"), "sn": ("commodity/tin", "Tin"),
+          "li": ("commodity/lithium", "Lithium carbonate"), "co": ("commodity/cobalt", "Cobalt"),
+          "fe": ("commodity/iron-ore", "Iron ore"), "st": ("commodity/steel", "Steel rebar")}
+MET_FRED = {"cu": "PCOPPUSDM", "al": "PALUMUSDM", "zn": "PZINCUSDM", "ni": "PNICKUSDM", "pb": "PLEADUSDM", "sn": "PTINUSDM", "fe": "PIORECRUSDM"}
+MET_PMI = {"US": "united-states/manufacturing-pmi", "CN": "china/manufacturing-pmi", "EU": "euro-area/manufacturing-pmi",
+           "IN": "india/manufacturing-pmi", "JP": "japan/manufacturing-pmi", "CNN": "china/business-confidence"}
+
+
+def fetch_metals():
+    prev = load_prev("metals.json")
+    try:
+        age = (NOW - datetime.fromisoformat(prev["updated"])).total_seconds() / 3600 if prev.get("updated") else 99
+    except Exception:
+        age = 99
+    M = {"updated": NOW.isoformat(), "px": prev.get("px", {}), "hist": prev.get("hist", {}), "mon": prev.get("mon", {}),
+         "pmi": prev.get("pmi", {}), "pmih": prev.get("pmih", {}), "cons": prev.get("cons", {}), "cnh": prev.get("cnh", {}),
+         "world": prev.get("world", {}), "slow_ts": prev.get("slow_ts")}
+    if prev and FAST:
+        save("metals.json", prev); return
+
+    def live():  # Trading Economics spot/benchmark prices: every run (hourly, more often around releases)
+        fails = []
+        for k, (path, name) in MET_TE.items():
+            try:
+                r = te_page(path)
+                t = r["text"]; um = re.search(r"\b(USD|CNY)/(T|Lbs|MT|DMT)\b", t); cur, u = (um.group(1), um.group(2)) if um else ("USD", "T")
+                ch = re.search(r"(up|down) (\d+\.?\d*)%", t)
+                dm = re.search(r"on (" + "|".join(MONTHS) + r") (\d{1,2}), (20\d\d)", t)
+                d = date(int(dm.group(3)), MONTHS.index(dm.group(1)) + 1, int(dm.group(2))).isoformat() if dm else NOW.date().isoformat()
+                v = r["value"]; per_t = v * 2204.62 if u == "Lbs" else v
+                M["px"][k] = {"v": v, "unit": f"{cur}/{u}", "t": round(per_t, 2), "cur": cur, "chg": (float(ch.group(2)) * (1 if ch.group(1) == "up" else -1)) if ch else None,
+                              "d": d, "url": r["url"], "name": name}
+                h = dict(map(tuple, M["hist"].get(k, []))); h[d] = round(per_t, 2)
+                M["hist"][k] = [[a, b] for a, b in sorted(h.items())][-260:]
+            except Exception as e:
+                fails.append(f"{k}: {e}")
+            time.sleep(.6)
+        if len(fails) > 4: raise RuntimeError("; ".join(fails))
+    try:
+        live(); ok("metals:prices")
+    except Exception as e:
+        bad("metals:prices", e)
+
+    if not prev or age >= 0.9 or FORCE:
+        def pmis():
+            for c, path in MET_PMI.items():
+                try:
+                    r = te_page(path)
+                    M["pmi"][c] = {"v": r["value"], "p": r["prev"], "ref": r["ref"], "url": r["url"]}
+                    h = M["pmih"].setdefault(c, {})
+                    if r["ref"]:
+                        h[r["ref"]] = r["value"]
+                        if r["prev"] is not None and len(r["ref"]) == 7: h.setdefault(_ym_add(r["ref"], -1), r["prev"])
+                except Exception as e:
+                    bad("metals:pmi " + c, e)
+                time.sleep(.6)
+            ok("metals:pmi")
+        pmis()
+        def china():
+            for k, path in (("fai", "china/fixed-asset-investment"), ("house", "china/housing-index")):
+                r = te_page(path)
+                M["cons"]["cn_" + k] = {"v": r["value"], "p": r["prev"], "ref": r["ref"], "url": r["url"], "text": r["text"]}
+                h = M["cnh"].setdefault(k, {})
+                if r["ref"]: h[r["ref"]] = r["value"]
+                time.sleep(.6)
+        try:
+            china(); ok("metals:china construction")
+        except Exception as e:
+            bad("metals:china construction", e)
+    # slow series (monthly IMF prices, US construction, world growth): twice a day
+    if not M["slow_ts"] or (NOW - datetime.fromisoformat(M["slow_ts"])).total_seconds() > 43200 or FORCE:
+        try:
+            for k, sid in MET_FRED.items():
+                M["mon"][k] = [[p, round(v, 2)] for p, v in _fred_m(sid) if p >= "2015"]
+            for k, sid in (("houst", "HOUST"), ("ttlcons", "TTLCONS")):
+                M["cons"][k] = [[p, round(v / (1000 if k == "ttlcons" else 1), 1)] for p, v in _fred_m(sid) if p >= "2015"]
+            ok("metals:FRED")
+        except Exception as e:
+            bad("metals:FRED", e)
+        try:
+            for ind in ("NGDP_RPCH", "PCPIPCH"):
+                v = json.loads(get(f"https://www.imf.org/external/datamapper/api/v1/{ind}/WEOWORLD/ADVEC/OEMDC", timeout=40, ua="Mozilla/5.0 (compatible; MacroLensBot/1.0)"))["values"][ind]
+                M["world"][ind] = {g: sorted((y, round(x, 2)) for y, x in ys.items() if x is not None and "2015" <= y <= str(NOW.year + 3)) for g, ys in v.items()}
+            ok("metals:IMF world")
+            M["slow_ts"] = NOW.isoformat()
+        except Exception as e:
+            bad("metals:IMF world", e)
+    save("metals.json", M)
+
+
 if __name__ == "__main__":
     if FUT_ONLY:  # 5-minute market-hours run: refresh futures prices only, republish everything else as it is
-        keep = {fn: load_prev(fn) for fn in ("prices.json", "data.json", "calendar.json", "news.json", "economy.json", "trade.json", "status.json")}
+        keep = {fn: load_prev(fn) for fn in ("prices.json", "data.json", "calendar.json", "news.json", "economy.json", "trade.json", "metals.json", "status.json")}
         if all(keep.values()):
             for fn, v in keep.items():
                 if fn != "status.json": save(fn, v)
@@ -1381,6 +1472,7 @@ if __name__ == "__main__":
     fetch_futures()
     fetch_economy()
     fetch_trade()
+    fetch_metals()
     if FAST:
         st = load_prev("status.json").get("sources", {}); st.update(STATUS); STATUS.clear(); STATUS.update(st)
     save("status.json", {"updated": NOW.isoformat(), "sources": STATUS, "fast": FAST})
