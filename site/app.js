@@ -4,6 +4,8 @@ const store = {get(k, d) { try { const v = localStorage.getItem(k); return v ===
 const S = {lang: store.get("ml-lang", "both"), tab: "today", filter: "all", q: ""};
 const D = {prices: [], data: [], cal: [], news: [], status: {}, upd: {}, fut: null, eco: null};
 const FS = {q: "", st: "all", ty: "all", liq: true, sort: "b", dir: 1};
+const FSEL = new Set((() => { try { return JSON.parse(localStorage.getItem("ml-fut-sel") || "[]"); } catch (e) { return []; } })());
+const saveSel = () => { try { localStorage.setItem("ml-fut-sel", JSON.stringify([...FSEL])); } catch (e) {} };
 
 const W = (en, bn) => S.lang === "en" ? en : S.lang === "bn" ? bn : `${bn}<span class="en2">${en}</span>`;
 const w = o => W(o.en, o.bn);
@@ -112,7 +114,7 @@ const lotTxt = L => L ? `${num(L.lot, 0)} <small class="ev-t">${L.u}</small>` : 
 const ptTxt = L => L ? `₹${num(L.pt, 0)}` : "—";
 function futList() {
   const all = (D.fut && D.fut.items) || [], q = FS.q.trim().toUpperCase();
-  let a = all.filter(x => (FS.ty === "all" || x.t === FS.ty || (FS.ty === "new" && isNew(x))) && (FS.st === "all" || x.st === FS.st) && (!FS.liq || q || liquid(x)) &&
+  let a = all.filter(x => (FS.ty === "sel" ? FSEL.has(x.s) : (FS.ty === "all" || x.t === FS.ty || (FS.ty === "new" && isNew(x)))) && (FS.st === "all" || x.st === FS.st) && (FS.ty === "sel" || !FS.liq || q || liquid(x)) &&
     (!q || x.s.includes(q) || (x.name || "").toUpperCase().includes(q)));
   const key = {b: x => x.b, ann: x => x.ann ?? x.b, cv: x => x.cv ?? 0, s: x => x.s, oi: x => -(x.c[0].doi || 0) / Math.max(1, x.c[0].oi)}[FS.sort];
   a.sort((m, n) => { const u = key(m), v = key(n); return (u < v ? -1 : u > v ? 1 : 0) * FS.dir; });
@@ -1476,11 +1478,11 @@ const V = {
     return `<h2>⏳ ${W("Backwardation scanner", "ব্যাকওয়ার্ডেশন স্ক্যানার")}</h2>${liveBar()}
     <div class="fkpi card"><div><small>${Ws("In backwardation", "ব্যাকওয়ার্ডেশনে")}</small><b class="up">${nb}</b></div><div><small>${Ws("New today", "আজ নতুন")}</small><b class="warn">${nn}</b></div><div><small>${Ws("Scanned", "স্ক্যান হয়েছে")}</small><b>${all.length}</b></div></div>
     <input class="search" id="fq" type="search" placeholder="${Ws("Search a stock or commodity… (e.g. RELIANCE, CRUDEOIL)", "শেয়ার বা কমোডিটি খুঁজুন… (যেমন RELIANCE, CRUDEOIL)")}" value="${esc(FS.q)}" autocomplete="off">
-    <div class="chips">${ch("st", "all", Ws("All", "সব"))}${ch("st", "back", "🟢 " + ws(FST.back))}${ch("st", "cont", ws(FST.cont))}</div>
+    <div class="chips">${ch("st", "all", Ws("All", "সব"))}${ch("st", "back", "🟢 " + ws(FST.back))}${ch("st", "cont", ws(FST.cont))}<button class="chip" aria-pressed="${FS.ty === "sel"}" data-fs="ty|sel" id="fselChip">☑️ ${Ws("Selected", "বাছাই করা")} (${FSEL.size})</button>${FSEL.size ? `<button class="chip" data-fselclr="1">✕ ${Ws("Clear ticks", "টিক মুছুন")}</button>` : ""}</div>
     <div class="chips">${ch("ty", "all", Ws("All types", "সব ধরন"))}${ch("ty", "stk", Ws("Stocks", "শেয়ার"))}${ch("ty", "idx", Ws("Indices", "ইনডেক্স"))}${ch("ty", "com", Ws("Commodities", "কমোডিটি"))}${ch("ty", "new", "✨ " + Ws("New today", "আজ নতুন"))}<button class="chip" aria-pressed="${FS.liq}" data-fliq="1">💧 ${Ws("Liquid only", "শুধু লিকুইড")}</button></div>
-    <div class="card" style="overflow-x:auto;padding:6px 8px"><table class="hist ftab"><thead><tr>${th("s", Ws("Name", "নাম"))}<th>${Ws("Spot", "স্পট")}</th><th>${Ws("Near fut", "নিয়ার")}</th><th>${Ws("Next fut", "নেক্সট")}</th><th>${Ws("Lot size", "লট সাইজ")}</th><th title="${Ws("Profit or loss for 1 lot when the price moves 1 point (₹1)", "দাম ১ পয়েন্ট (₹১) নড়লে ১ লটে লাভ বা ক্ষতি")}">${Ws("₹ per 1 pt", "১ পয়েন্টে ₹")}</th>${th("b", Ws("Basis", "বেসিস"))}${th("ann", Ws("Annual", "বার্ষিক"))}${th("oi", Ws("OI build", "OI বৃদ্ধি"))}<th>${Ws("Status", "অবস্থা")}</th><th>${Ws("20d", "২০দিন")}</th></tr></thead>
-    <tbody>${list.slice(0, 300).map(x => `<tr class="frow" data-fsym="${esc(x.s)}"><td><b>${fname(x)}</b></td><td>${x.spot ? (x.sref ? `<span class="ev-t">≈</span>` : "") + num(x.spot, 2) : "—"}</td><td>${num(x.c[0].p, 2)}</td><td>${x.c[1] ? num(x.c[1].p, 2) : "—"}</td><td>${lotTxt(lotOf(x))}</td><td><b>${ptTxt(lotOf(x))}</b></td><td class="${x.b < 0 ? "up" : "dn"}"><b>${pc2(x.b)}</b></td><td>${x.ann != null ? pc2(x.ann) : "—"}</td><td class="${x.c[0].doi > 0 ? "up" : x.c[0].doi < 0 ? "dn" : ""}">${x.c[0].oi && x.c[0].doi != null ? pc2((x.c[0].doi || 0) / x.c[0].oi * 100) : "—"}</td><td>${stBadge(x)}</td><td>${x.h.length > 1 ? spark(x.h.map(h => h[1]), true, true) : "—"}</td></tr>`).join("")}</tbody></table>
-    ${list.length ? "" : `<div class="empty">${Ws("Nothing matches these filters.", "এই ফিল্টারে কিছু নেই।")}</div>`}</div>
+    <div class="card" style="overflow-x:auto;padding:6px 8px"><table class="hist ftab"><thead><tr><th class="fck">☑️</th>${th("s", Ws("Name", "নাম"))}<th>${Ws("Spot", "স্পট")}</th><th>${Ws("Near fut", "নিয়ার")}</th><th>${Ws("Next fut", "নেক্সট")}</th><th>${Ws("Lot size", "লট সাইজ")}</th><th title="${Ws("Profit or loss for 1 lot when the price moves 1 point (₹1)", "দাম ১ পয়েন্ট (₹১) নড়লে ১ লটে লাভ বা ক্ষতি")}">${Ws("₹ per 1 pt", "১ পয়েন্টে ₹")}</th>${th("b", Ws("Basis", "বেসিস"))}${th("ann", Ws("Annual", "বার্ষিক"))}${th("oi", Ws("OI build", "OI বৃদ্ধি"))}<th>${Ws("Status", "অবস্থা")}</th><th>${Ws("20d", "২০দিন")}</th></tr></thead>
+    <tbody>${list.slice(0, 300).map(x => `<tr class="frow${FSEL.has(x.s) ? " fsel" : ""}" data-fsym="${esc(x.s)}"><td class="fck" data-fselk="${esc(x.s)}"><input type="checkbox" ${FSEL.has(x.s) ? "checked" : ""} aria-label="${Ws("Select", "বাছুন")} ${esc(x.s)}"></td><td><b>${fname(x)}</b></td><td>${x.spot ? (x.sref ? `<span class="ev-t">≈</span>` : "") + num(x.spot, 2) : "—"}</td><td>${num(x.c[0].p, 2)}</td><td>${x.c[1] ? num(x.c[1].p, 2) : "—"}</td><td>${lotTxt(lotOf(x))}</td><td><b>${ptTxt(lotOf(x))}</b></td><td class="${x.b < 0 ? "up" : "dn"}"><b>${pc2(x.b)}</b></td><td>${x.ann != null ? pc2(x.ann) : "—"}</td><td class="${x.c[0].doi > 0 ? "up" : x.c[0].doi < 0 ? "dn" : ""}">${x.c[0].oi && x.c[0].doi != null ? pc2((x.c[0].doi || 0) / x.c[0].oi * 100) : "—"}</td><td>${stBadge(x)}</td><td>${x.h.length > 1 ? spark(x.h.map(h => h[1]), true, true) : "—"}</td></tr>`).join("")}</tbody></table>
+    ${list.length ? "" : `<div class="empty">${FS.ty === "sel" && !FSEL.size ? Ws("No instruments ticked yet. Tick the box beside any instrument to add it here.", "এখনও কিছু টিক দেওয়া হয়নি। যেকোনো ইনস্ট্রুমেন্টের পাশের বক্সে টিক দিলে এখানে আসবে।") : Ws("Nothing matches these filters.", "এই ফিল্টারে কিছু নেই।")}</div>`}</div>
     <div class="note">${W(`<b>Backwardation</b> = futures cheaper than spot (stocks) or the next contract cheaper than the near one (commodities). <b>Contango</b> = the normal opposite. Basis = (Near − Spot) ÷ Spot. Tap a row for the curve and 20-day history.<br><b>₹ per 1 pt</b> = your profit or loss on 1 lot when the price moves 1 point (₹1): lot size × ₹1. Example: 1 lot of a stock with lot 500 moving ₹4 = ₹2,000. Gold is quoted per 10 g, so ₹1 = ₹100 per lot; silver per kg (₹30); MCX lots: crude 100 bbl, natural gas 1,250 mmBtu, copper 2,500 kg, zinc/aluminium/lead 5 MT, nickel 250 kg. NSE lot sizes come from the daily NSE file.<br>Stocks: NSE end-of-day file (${D.fut.nse_date || "—"}), updates after about 7 pm IST. Commodities: MCX, delayed, updated hourly. “Liquid only” hides stocks with under ₹10 cr turnover in the near contract.`, `<b>ব্যাকওয়ার্ডেশন</b> = ফিউচার স্পটের চেয়ে সস্তা (শেয়ার) বা নেক্সট কন্ট্র্যাক্ট নিয়ারের চেয়ে সস্তা (কমোডিটি)। <b>কনট্যাঙ্গো</b> = স্বাভাবিক উল্টো অবস্থা। বেসিস = (নিয়ার − স্পট) ÷ স্পট। কার্ভ ও ২০ দিনের ইতিহাস দেখতে সারিতে ট্যাপ করুন।<br><b>১ পয়েন্টে ₹</b> = দাম ১ পয়েন্ট (₹১) নড়লে ১ লটে আপনার লাভ বা ক্ষতি: লট সাইজ × ₹১। উদাহরণ: লট ৫০০-র শেয়ার ₹৪ নড়লে = ₹২,০০০। সোনার দাম ১০ গ্রাম প্রতি, তাই ₹১ = লটে ₹১০০; রুপো কেজি প্রতি (₹৩০); MCX লট: ক্রুড ১০০ ব্যারেল, ন্যাচারাল গ্যাস ১,২৫০ mmBtu, কপার ২,৫০০ কেজি, জিঙ্ক/অ্যালুমিনিয়াম/লেড ৫ টন, নিকেল ২৫০ কেজি। NSE লট সাইজ NSE-র দৈনিক ফাইল থেকে।<br>শেয়ার: NSE দিনের শেষের ফাইল (${D.fut.nse_date || "—"}), সন্ধ্যা ~৭টার পর আপডেট। কমোডিটি: MCX, বিলম্বিত, প্রতি ঘণ্টায়। “শুধু লিকুইড” নিয়ার কন্ট্র্যাক্টে ₹১০ কোটির কম টার্নওভারের শেয়ার লুকায়।`)}</div>`;
   },
   eco() { return ecoView(); },
@@ -1579,6 +1581,16 @@ window.addEventListener("popstate", ev => {
 });
 try { history.replaceState({tab: S.tab, filter: "all", y: 0, d: 0}, "", location.hash || "#" + S.tab); } catch (e) {}
 document.addEventListener("click", e => {
+  const fk = e.target.closest("[data-fselk]");
+  if (fk) { e.stopPropagation(); const k = fk.dataset.fselk, cb = fk.querySelector("input");
+    if (e.target !== cb) cb.checked = !cb.checked;
+    if (cb.checked) FSEL.add(k); else FSEL.delete(k); saveSel();
+    if (FS.ty === "sel" && !cb.checked) { render(); return; }
+    fk.closest("tr").classList.toggle("fsel", cb.checked);
+    const chip = document.getElementById("fselChip"); if (chip) chip.textContent = "☑️ " + Ws("Selected", "বাছাই করা") + " (" + FSEL.size + ")";
+    if (FSEL.size <= 1) render();
+    return; }
+  if (e.target.closest("[data-fselclr]")) { FSEL.clear(); saveSel(); if (FS.ty === "sel") FS.ty = "all"; render(); return; }
   const bb = e.target.closest("[data-bell]");
   if (bb) { e.preventDefault(); e.stopPropagation(); beep(0); openBell(bb.dataset.bell); return; }
   const om = e.target.closest("[data-almode]");
