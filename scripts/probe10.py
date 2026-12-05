@@ -1,6 +1,10 @@
-import json,urllib.request
-d=json.loads(urllib.request.urlopen("https://shantanubhoumik66-afk.github.io/Macrolens/data/futures.json?x=1",timeout=30).read())
-st=[x for x in d["items"] if x["t"]!="com"]
-print("LOT",d.get("nse_date"),sum(1 for x in st if x.get("lot")),len(st),[(x["s"],x.get("lot")) for x in st if x["s"] in ("RELIANCE","NIFTY","BANKNIFTY","SBIN","TCS")])
-s=json.loads(urllib.request.urlopen("https://shantanubhoumik66-afk.github.io/Macrolens/data/status.json?x=1",timeout=30).read())
-print("ST",[x for x in json.dumps(s).split("},") if "futures" in x][:3])
+import sys,json,base64,gzip;sys.path.insert(0,"scripts")
+import fetch
+M={}
+fetch.fetch_metal_news(M)
+print("ST",json.dumps(fetch.STATUS)[:600])
+from collections import Counter
+print("CNT",Counter(m for x in M["news"] for m in x["m"]))
+for x in M["news"][:60]: print("N",x["m"],x["st"],x["ca"],x["d"],x["cc"],x["co"],"|",x["t"][:110],"|",x["s"],x["ts"][:10])
+b=base64.b64encode(gzip.compress(json.dumps(M).encode())).decode()
+for i in range(0,len(b),3000): print("B64",b[i:i+3000])

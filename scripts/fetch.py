@@ -807,7 +807,7 @@ def _nse_rows(prev):
     for k in range(0, 9):
         d = today - timedelta(days=k)
         if d.weekday() >= 5: continue
-        if prev.get("nse_date") == d.isoformat():
+        if prev.get("nse_date") == d.isoformat() and any(x.get("lot") for x in prev.get("items", []) if x.get("t") != "com"):
             return d, None  # already have the newest file
         url = f"https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{d:%Y%m%d}_F_0000.csv.zip"
         try:
@@ -866,7 +866,7 @@ def _live_futures(F, nse_only=False):
                 c["p"] = d[0]; hit = True
                 if d[2]: c["oi"] = int(d[2])
                 if d[3] is not None: c["v"] = int(d[3])
-                c["tv"] = t
+                c["tk"] = t
         if not hit: continue
         n += 1
         x["lt"] = NOW.isoformat(); x["lm"] = (got.get(cs[0]) or got.get(spot) or [0, ""])[1]
@@ -914,7 +914,8 @@ def fetch_futures():
                 dte = max(1, (date.fromisoformat(cs[0]["x"]) - d).days)
                 cv = (cs[1]["p"] - cs[0]["p"]) / cs[0]["p"] * 100 if len(cs) > 1 else None
                 o = old.get(sym, {})
-                out["items"].append({"s": sym, "t": "idx" if rs[0]["FinInstrmTp"] == "IDF" else "stk", "spot": spot, "c": cs,
+                lot = int(fnum(rs[0].get("NewBrdLotQty")) or 0) or None
+                out["items"].append({"s": sym, "t": "idx" if rs[0]["FinInstrmTp"] == "IDF" else "stk", "spot": spot, "c": cs, "lot": lot,
                                      "b": round(b, 3), "ann": round(b * 365 / dte, 2), "cv": None if cv is None else round(cv, 3), "dte": dte,
                                      "st": _status(b), "was": o.get("st") if o.get("d") != day else o.get("was"), "d": day,
                                      "h": _hist(old, sym, day, b)})
@@ -1373,6 +1374,81 @@ MET_PMI = {"US": "united-states/manufacturing-pmi", "CN": "china/manufacturing-p
            "IN": "india/manufacturing-pmi", "JP": "japan/manufacturing-pmi", "CNN": "china/business-confidence"}
 
 
+# ---------- metal supply-disruption news (5T: mining, smelting/refining, production, exports) ----------
+_DIS = "(strike OR flood OR rain OR halt OR shutdown OR outage OR accident OR protest OR \"force majeure\" OR blockade OR suspend OR curtail OR closure OR landslide OR power)"
+MNEWS_Q = {
+    "cu": ["copper (mine OR smelter OR refinery OR concentrate) " + _DIS, "copper (export OR tariff OR quota OR ban) (Chile OR Peru OR Congo OR Zambia OR Indonesia OR Panama)"],
+    "al": ["(aluminium OR aluminum OR alumina OR bauxite) (smelter OR refinery OR mine OR potline) " + _DIS, "(aluminium OR aluminum OR bauxite) (export ban OR sanction OR tariff OR rationing)"],
+    "zn": ["zinc (mine OR smelter OR refinery) " + _DIS],
+    "ni": ["nickel (mine OR smelter OR ore OR refinery) " + _DIS, "nickel (quota OR RKAB OR export ban OR sanction)"],
+    "pb": ["(\"lead smelter\" OR \"lead mine\" OR \"lead-zinc\" OR \"zinc and lead\") " + _DIS],
+    "sn": ["tin (mine OR smelter OR mining) " + _DIS],
+    "li": ["lithium (mine OR refinery OR lepidolite OR brine) " + _DIS],
+    "co": ["cobalt (mine OR export OR quota OR ban OR Congo) " + _DIS]}
+MNEWS_METAL = {"cu": r"\bcopper\b", "al": r"\b(alumin(i)?um|alumina|bauxite)\b", "zn": r"\bzinc\b", "ni": r"\bnickel\b",
+               "pb": r"\blead[- ](zinc|smelter|mine|concentrate|output|production|refinery)|\bzinc[- ](and[- ])?lead\b|\blead and zinc\b|\blead prices?\b",
+               "sn": r"\btin\b", "li": r"\blithium\b", "co": r"\bcobalt\b"}
+MNEWS_STAGE = [("smelt", r"smelt|refin|alumina\b|cathode|potline|roaster|processing plant|hpal"), ("mine", r"\bmin(e|es|ing)\b|\bore\b|bauxite|concentrate|\bpit\b|deposit|lepidolite|brine"),
+               ("export", r"export|import|tariff|quota|\bban\b|shipment|shipping|\bport\b|sanction|duty|customs|rkab"), ("prod", r"output|production|produc|guidance")]
+MNEWS_CAUSE = [("labour", r"strike|union|worker|labou?r|walkout|wage"), ("weather", r"rain|flood|storm|cyclone|typhoon|drought|landslide|monsoon|snow|earthquake|wildfire|weather|mudslide"),
+               ("accident", r"accident|collapse|fire\b|explosion|fatal|killed|death|leak|safety|tailings"), ("power", r"power|electricity|energy|blackout|rationing|gas shortage"),
+               ("policy", r"\bban\b|quota|tariff|permit|licen[cs]e|royalt|government|regulat|sanction|nationali|rkab|ministry|court"),
+               ("unrest", r"protest|blockade|community|roadblock|unrest|conflict|\bwar\b|attack|militia|rebel|clash"), ("tech", r"maintenance|technical|equipment|upgrade|malfunction")]
+MNEWS_DOWN = r"halt|suspend|shut|closure|clos(e|es|ed|ing)\b|\bstop|\bcut|curtail|disrupt|outage|force majeure|strike|flood|\bban|block|lower|reduc|delay|declar|\bfall|drop|plung|damage|evacuat|threat|warn|idle|slash"
+MNEWS_UP = r"resum|restart|reopen|restor|end(s|ed)? (the )?strike|back online|ramp(s|ed)? up|expan|record (output|production)|boost|lift(s|ed)? (the )?ban|new mine|commission|start(s|ed)? production|deal reached|agreement reached"
+MNEWS_CTRY = {"Chile": "CL", "Peru": "PE", "Congo": "CD", "DRC": "CD", "Zambia": "ZM", "Indonesia": "ID", "Philippines": "PH", "Australia": "AU", "China": "CN", "Chinese": "CN", "India": "IN",
+              "Russia": "RU", "Kazakhstan": "KZ", "Mexico": "MX", "Canada": "CA", "Panama": "PA", "Mongolia": "MN", "Bolivia": "BO", "Argentina": "AR", "Zimbabwe": "ZW", "Guinea": "GN",
+              "Brazil": "BR", "United States": "US", "U.S.": "US", "US ": "US", "Iran": "IR", "UAE": "AE", "Emirates": "AE", "Bahrain": "BH", "Saudi": "SA", "Oman": "OM", "Qatar": "QA",
+              "Norway": "NO", "Iceland": "IS", "South Africa": "ZA", "New Caledonia": "NC", "Myanmar": "MM", "Korea": "KR", "Japan": "JP", "Germany": "DE", "Belgium": "BE",
+              "Netherlands": "NL", "Spain": "ES", "Malaysia": "MY", "Vietnam": "VN", "Namibia": "NA", "Tanzania": "TZ", "Ghana": "GH", "Sweden": "SE", "Finland": "FI", "Serbia": "RS", "Ecuador": "EC"}
+MNEWS_CO = {"Codelco": "CL", "Escondida": "CL", "El Teniente": "CL", "Antofagasta": "CL", "Collahuasi": "CL", "Grasberg": "ID", "Freeport": "ID", "Kamoa": "CD", "Ivanhoe": "CD",
+            "Cobre Panama": "PA", "First Quantum": "PA", "Las Bambas": "PE", "Antamina": "PE", "Southern Copper": "PE", "Cerro Verde": "PE", "Rusal": "RU", "Nornickel": "RU", "Norilsk": "RU",
+            "EGA": "AE", "Emirates Global": "AE", "Alba": "BH", "Hindustan Zinc": "IN", "Vedanta": "IN", "Hindalco": "IN", "Nalco": "IN", "Hindustan Copper": "IN", "Korea Zinc": "KR",
+            "Nyrstar": "BE", "Chalco": "CN", "Hongqiao": "CN", "Tsingshan": "ID", "Weda Bay": "ID", "Morowali": "ID", "Oyu Tolgoi": "MN", "Mutanda": "CD", "Tenke": "CD", "Mopani": "ZM",
+            "Konkola": "ZM", "Glencore": "", "BHP": "", "Rio Tinto": "", "Anglo American": "", "Teck": "", "Vale": "", "Boliden": "SE", "Trafigura": "", "Pilbara": "AU", "Albemarle": "",
+            "SQM": "CL", "CATL": "CN", "Yichun": "CN", "Jiangxi Copper": "CN", "Zijin": "CN", "Alcoa": "", "South32": "", "Century Aluminum": "US"}
+
+
+def fetch_metal_news(M):
+    old = {x["k"]: x for x in M.get("news", []) if (NOW - datetime.fromisoformat(x["ts"])).days <= 21}
+    rx = {k: re.compile(v, re.I) for k, v in MNEWS_METAL.items()}
+    down, up = re.compile(MNEWS_DOWN, re.I), re.compile(MNEWS_UP, re.I)
+    n_ok = 0
+    for m, qs in MNEWS_Q.items():
+        for q in qs:
+            try:
+                url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": q + " when:14d", "hl": "en-IN", "gl": "IN", "ceid": "IN:en"})
+                for title, link, src, ts in parse_rss(get(url, tries=1)):
+                    if src and title.endswith(" - " + src): title = title[: -len(src) - 3]
+                    k = re.sub(r"[^a-z0-9]", "", title.lower())[:90]
+                    if not k or not link.startswith("http"): continue
+                    ms = [x for x, r in rx.items() if r.search(title)] or ([m] if m != "pb" else [])
+                    if not ms: continue
+                    st = next((a for a, r in MNEWS_STAGE if re.search(r, title, re.I)), None)
+                    ca = next((a for a, r in MNEWS_CAUSE if re.search(r, title, re.I)), None)
+                    d = 1 if up.search(title) else (-1 if down.search(title) else 0)
+                    if d == 0 and not ca: continue  # price-only or general headlines are not supply news
+                    if not st and not ca: continue
+                    cc = sorted({c for n_, c in MNEWS_CTRY.items() if re.search(r"(?<![A-Za-z])" + re.escape(n_.strip()) + r"(?![a-z])", title)})
+                    co = next((n_ for n_ in MNEWS_CO if re.search(r"(?<![A-Za-z])" + re.escape(n_) + r"(?![a-z])", title)), None)
+                    if co and MNEWS_CO[co] and MNEWS_CO[co] not in cc: cc.append(MNEWS_CO[co])
+                    it = old.get(k) or {"k": k, "t": title, "u": link, "s": src or "News", "ts": ts}
+                    it.update({"m": sorted(set(it.get("m", [])) | set(ms)), "st": st or "prod", "ca": ca, "d": d, "cc": cc, "co": co})
+                    old[k] = it
+                n_ok += 1
+            except Exception as e:
+                bad("metals:news " + m, e)
+            time.sleep(.5)
+    items = sorted(old.values(), key=lambda x: x["ts"], reverse=True)
+    keep, cnt = [], {}
+    for x in items:
+        if all(cnt.get(m, 0) >= 45 for m in x["m"]): continue
+        for m in x["m"]: cnt[m] = cnt.get(m, 0) + 1
+        keep.append(x)
+    M["news"] = keep; M["news_ts"] = NOW.isoformat()
+    ok("metals:news", f"{len(keep)} supply headlines from {n_ok} searches")
+
+
 def fetch_metals():
     prev = load_prev("metals.json")
     try:
@@ -1381,7 +1457,7 @@ def fetch_metals():
         age = 99
     M = {"updated": NOW.isoformat(), "px": prev.get("px", {}), "hist": prev.get("hist", {}), "mon": prev.get("mon", {}),
          "pmi": prev.get("pmi", {}), "pmih": prev.get("pmih", {}), "cons": prev.get("cons", {}), "cnh": prev.get("cnh", {}),
-         "world": prev.get("world", {}), "slow_ts": prev.get("slow_ts")}
+         "world": prev.get("world", {}), "slow_ts": prev.get("slow_ts"), "news": prev.get("news", []), "news_ts": prev.get("news_ts")}
     if prev and FAST:
         save("metals.json", prev); return
 
@@ -1408,6 +1484,11 @@ def fetch_metals():
     except Exception as e:
         bad("metals:prices", e)
 
+    if not prev or age >= 0.9 or FORCE or not M.get("news"):
+        try:
+            fetch_metal_news(M)
+        except Exception as e:
+            bad("metals:news", e)
     if not prev or age >= 0.9 or FORCE:
         def pmis():
             for c, path in MET_PMI.items():
@@ -1426,6 +1507,7 @@ def fetch_metals():
         def china():
             for k, path in (("fai", "china/fixed-asset-investment"), ("house", "china/housing-index")):
                 r = te_page(path)
+                if re.search(r"(decreased|fell|dropped|declined) by", r["text"]) and r["value"] > 0: r["value"] = -r["value"]
                 M["cons"]["cn_" + k] = {"v": r["value"], "p": r["prev"], "ref": r["ref"], "url": r["url"], "text": r["text"]}
                 h = M["cnh"].setdefault(k, {})
                 if r["ref"]: h[r["ref"]] = r["value"]
@@ -1447,7 +1529,7 @@ def fetch_metals():
         try:
             for ind in ("NGDP_RPCH", "PCPIPCH"):
                 v = json.loads(get(f"https://www.imf.org/external/datamapper/api/v1/{ind}/WEOWORLD/ADVEC/OEMDC", timeout=40, ua="Mozilla/5.0 (compatible; MacroLensBot/1.0)"))["values"][ind]
-                M["world"][ind] = {g: sorted((y, round(x, 2)) for y, x in ys.items() if x is not None and "2015" <= y <= str(NOW.year + 3)) for g, ys in v.items()}
+                M["world"][ind] = {g: sorted((y, round(x, 2)) for y, x in ys.items() if x is not None and "2015" <= y <= str(NOW.year + 3)) for g, ys in v.items() if g in ("WEOWORLD", "ADVEC", "OEMDC")}
             ok("metals:IMF world")
             M["slow_ts"] = NOW.isoformat()
         except Exception as e:
