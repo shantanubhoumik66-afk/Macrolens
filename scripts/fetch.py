@@ -453,6 +453,8 @@ def te_rel(path):
         mo = [x[:3] for x in MONTHS].index(mm.group(1)) + 1; per = f"{ry - (1 if mo > rm else 0)}-{mo:02d}-01"
     elif mq:
         q = int(mq.group(1)); per = f"{ry - (1 if q * 3 > rm else 0)}-{(q - 1) * 3 + 1:02d}-01"
+    elif not ref and dt:  # policy decisions have no reference period: use the decision date
+        per = dt.group(0)
     else:
         raise RuntimeError("reference not understood: " + ref)
     i = rows.index(last); nxt = rows[i + 1] if i + 1 < len(rows) else None
