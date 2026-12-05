@@ -1,10 +1,6 @@
-import sys,json,base64,gzip;sys.path.insert(0,"scripts")
-import fetch
-M={}
-fetch.fetch_metal_news(M)
-print("ST",json.dumps(fetch.STATUS)[:600])
+import json,urllib.request
+d=json.loads(urllib.request.urlopen("https://shantanubhoumik66-afk.github.io/Macrolens/data/metals.json?x=2",timeout=30).read())
 from collections import Counter
-print("CNT",Counter(m for x in M["news"] for m in x["m"]))
-for x in M["news"][:60]: print("N",x["m"],x["st"],x["ca"],x["d"],x["cc"],x["co"],"|",x["t"][:110],"|",x["s"],x["ts"][:10])
-b=base64.b64encode(gzip.compress(json.dumps(M).encode())).decode()
-for i in range(0,len(b),3000): print("B64",b[i:i+3000])
+n=d.get("news",[]); print("NEWS",d.get("news_ts"),len(n),Counter(m for x in n for m in x["m"]),Counter((m,x["d"]) for x in n for m in x["m"] if m=="al"))
+s=json.loads(urllib.request.urlopen("https://shantanubhoumik66-afk.github.io/Macrolens/data/status.json?x=2",timeout=30).read())
+print("ST",{k:v for k,v in s.get("sources",s).items() if "metals" in k} if isinstance(s,dict) else s)
