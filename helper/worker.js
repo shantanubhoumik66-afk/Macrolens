@@ -79,6 +79,20 @@ export default {
       const r = await check(env, ["india", "united-states", "china", "japan"], true);
       return new Response(JSON.stringify({ok: true, countries: Object.keys(r.store.countries), err: r.store.err || null}), {headers: cors});
     }
-    return new Response(JSON.stringify({ok: true, app: "MacroLens live helper", use: "/latest"}), {headers: cors});
+    if (url.pathname === "/quote") {  // live prices for one futures instrument: spot + near + next contracts (TradingView)
+      const t = [...new Set((url.searchParams.get("t") || "").split(","))].filter(x => /^(NSE|MCX|NYMEX|COMEX|LME|FX_IDC|TVC):[A-Z0-9_!.]{1,30}$/.test(x)).slice(0, 8);
+      if (!t.length) return new Response(JSON.stringify({ok: false, err: "no tickers"}), {status: 400, headers: cors});
+      try {
+        const r = await fetch("https://scanner.tradingview.com/global/scan", {method: "POST",
+          headers: {"User-Agent": UA, "Content-Type": "application/json", "Origin": "https://www.tradingview.com", "Referer": "https://www.tradingview.com/"},
+          body: JSON.stringify({symbols: {tickers: t, query: {types: []}}, columns: ["close", "change", "update_mode", "open_interest", "volume", "high", "low"]})});
+        const j = await r.json(), q = {};
+        for (const row of j.data || []) { const d = row.d || []; q[row.s] = {p: d[0], chg: d[1], mode: d[2], oi: d[3], v: d[4], hi: d[5], lo: d[6]}; }
+        return new Response(JSON.stringify({ok: true, ts: new Date().toISOString(), q}), {headers: cors});
+      } catch (e) {
+        return new Response(JSON.stringify({ok: false, err: String(e)}), {status: 502, headers: cors});
+      }
+    }
+    return new Response(JSON.stringify({ok: true, app: "MacroLens live helper", use: "/latest, /quote?t=NSE:RELIANCE"}), {headers: cors});
   }
 };

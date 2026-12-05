@@ -73,7 +73,7 @@ async function load() {
 const FST = {back: {en: "Backwardation", bn: "ব্যাকওয়ার্ডেশন", c: "up"}, cont: {en: "Contango", bn: "কনট্যাঙ্গো", c: "mut"}, flat: {en: "Flat", bn: "সমান", c: "mut"}};
 const pc2 = v => v == null ? "—" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
 const isNew = x => x.st === "back" && x.was && x.was !== "back";
-const liquid = x => x.t === "com" ? x.c[0].oi > 0 : (x.c[0].tv || 0) >= 10;
+const liquid = x => x.t === "com" ? x.c[0].oi > 0 : (typeof x.c[0].tv === "number" ? x.c[0].tv : 10) >= 10;
 const fname = x => x.t === "com" ? `${x.name} <small class="ev-t">MCX</small>` : esc(x.s);
 const stBadge = x => `<span class="fst ${x.st}">${ws(FST[x.st])}</span>${isNew(x) ? ` <span class="badge soon">${Ws("NEW", "নতুন")}</span>` : ""}`;
 
@@ -81,7 +81,7 @@ const MONC = "FGHJKMNQUVXZ";
 const TVIDX = {NIFTY: "NIFTY", BANKNIFTY: "BANKNIFTY", FINNIFTY: "CNXFINANCE", MIDCPNIFTY: "NIFTY_MID_SELECT", NIFTYNXT50: "NIFTYJR"};
 const tvSym = s => s.replace(/[&-]/g, "_");
 const tvUrl = t => `https://www.tradingview.com/symbols/${t.replace(":", "-")}/`;
-const contractT = (x, c) => c.tv || `${x.t === "com" ? "MCX" : "NSE"}:${x.t === "com" ? x.s : tvSym(x.s)}${MONC[+c.x.slice(5, 7) - 1]}${c.x.slice(0, 4)}`;
+const contractT = (x, c) => c.tk || (typeof c.tv === "string" && c.tv.includes(":") ? c.tv : null) || `${x.t === "com" ? "MCX" : "NSE"}:${x.t === "com" ? x.s : tvSym(x.s)}${MONC[+c.x.slice(5, 7) - 1]}${c.x.slice(0, 4)}`;
 function spotLink(x) {
   if (x.t === "stk") return `https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(x.s)}`;
   if (x.t === "idx") return tvUrl("NSE:" + (TVIDX[x.s] || x.s));
@@ -122,6 +122,65 @@ function barSVG(h) {  // basis history [[day, b]]
   return `<svg viewBox="0 0 ${W0} ${H0}" class="fchart" role="img" aria-label="basis history"><line x1="6" x2="${W0 - 6}" y1="${mid}" y2="${mid}" stroke="var(--line)"/>${h.map((x, i) => { const hh = Math.abs(x[1]) / m * (mid - 14), xx = 10 + i * (bw + 3), neg = x[1] < 0;
     return `<rect x="${xx}" y="${neg ? mid : mid - hh}" width="${bw}" height="${Math.max(1, hh)}" rx="3" fill="${neg ? "var(--up)" : "var(--dn)"}" opacity=".85"><title>${x[0]}: ${pc2(x[1])}</title></rect>`; }).join("")}<text x="8" y="12" class="fl" text-anchor="start">${pc2(m)}</text><text x="8" y="${H0 - 18}" class="fl" text-anchor="start">${pc2(-m)}</text><text x="10" y="${H0 - 3}" class="fl" text-anchor="start">${esc(h[0][0].slice(5))}</text><text x="${W0 - 8}" y="${H0 - 3}" class="fl" text-anchor="end">${esc(h[h.length - 1][0].slice(5))}</text></svg>`;
 }
+
+/* ---------- live quote panel inside a futures instrument: spot + near + next, refreshed every 10 s ---------- */
+const LQ = {sym: null, data: null, ts: null, err: null, timer: null, busy: false};
+const LQ_SPOT = {CRUDEOIL: ["NYMEX:CL1!", 1], NATURALGAS: ["NYMEX:NG1!", 1], COPPER: ["LME:CA1!", 1000], ALUMINIUM: ["LME:AH1!", 1000], ZINC: ["LME:ZS1!", 1000], LEAD: ["LME:PB1!", 1000], NICKEL: ["LME:NI1!", 1000]};
+function lqRows(x) {
+  const mon = d => new Date(d + "T00:00:00Z").toLocaleString("en-IN", {month: "short", year: "2-digit", timeZone: "UTC"});
+  const rows = [];
+  if (x.t === "stk") rows.push({k: "spot", l: Ws("Spot (NSE cash)", "স্পট (NSE ক্যাশ)"), t: "NSE:" + tvSym(x.s), link: `https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(x.s)}`});
+  else if (x.t === "idx") rows.push({k: "spot", l: Ws("Spot (index)", "স্পট (ইনডেক্স)"), t: "NSE:" + (TVIDX[x.s] || x.s)});
+  else { const m = LQ_SPOT[x.s] || LQ_SPOT[x.s.replace(/(MINI|M)$/, "")];
+    if (m) rows.push({k: "spot", l: Ws("Spot ≈ world price × ₹/$", "স্পট ≈ বিশ্ব দাম × ₹/$"), t: m[0], div: m[1], fx: true, link: tvUrl(m[0])});
+    else if (x.spot) rows.push({k: "spot", l: Ws("Spot (IBJA daily rate)", "স্পট (IBJA দৈনিক রেট)"), fixed: x.spot, link: "https://ibjarates.com/"}); }
+  x.c.slice(0, 2).forEach((c, i) => { const t = contractT(x, c); rows.push({k: i ? "next" : "near", l: (i ? Ws("Next future", "নেক্সট ফিউচার") : Ws("Near future", "নিয়ার ফিউচার")) + " · " + mon(c.x), t, store: c.p}); });
+  rows.forEach(r => { if (!r.link && r.t) r.link = tvUrl(r.t); });
+  return rows;
+}
+const lqMode = m => !m ? "" : m === "streaming" ? Ws("real-time", "রিয়েল-টাইম") : /delayed_streaming_(\d+)/.test(m) ? Ws(`${+RegExp.$1 / 60} min delayed`, `${+RegExp.$1 / 60} মিনিট দেরি`) : m === "endofday" ? Ws("end of day", "দিনের শেষ") : esc(m);
+function lqHTML(x) {
+  const rows = lqRows(x), Q = LQ.sym === x.s && LQ.data ? LQ.data : null, fx = Q && Q["FX_IDC:USDINR"] && Q["FX_IDC:USDINR"].p;
+  const val = r => { if (r.fixed) return {p: r.fixed, live: false};
+    const q = Q && Q[r.t]; if (q && q.p) return {p: r.fx ? (fx ? q.p * fx / r.div : null) : q.p, chg: q.chg, mode: q.mode, live: true};
+    if (r.k === "spot") return {p: x.spot, live: false}; return {p: r.store, live: false}; };
+  const V = Object.fromEntries(rows.map(r => [r.k, val(r)])), dec = (V.near.p || 0) > 5000 ? 1 : 2;
+  const basis = V.spot && V.spot.p && V.near.p ? (V.near.p - V.spot.p) / V.spot.p * 100 : null, nn = V.near.p && V.next && V.next.p ? (V.next.p - V.near.p) / V.near.p * 100 : null;
+  const key = x.t === "com" ? nn : basis, back = key != null && key < 0;
+  const mode = (Q && Q[rows.find(r => r.k === "near").t] || {}).mode;
+  const status = !Q ? (LQ.err ? `<div class="lqmsg">⚠️ ${LQ.err}</div>` : `<div class="lqmsg">⏳ ${Ws("Getting live prices…", "লাইভ দাম আনা হচ্ছে…")}</div>`)
+    : `<div class="lqmsg ok">🔴 ${Ws("LIVE", "লাইভ")} · ${Ws("updated", "আপডেট")} ${new Date(LQ.ts).toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", second: "2-digit"})} · ${lqMode(mode)} · TradingView · ${Ws("refreshes every 10 s", "প্রতি ১০ সেকেন্ডে রিফ্রেশ")}</div>`;
+  return `<div class="sh">📡 ${Ws("Live prices — spot, near & next", "লাইভ দাম — স্পট, নিয়ার ও নেক্সট")}</div>${status}
+  <div class="lqgrid">${rows.map(r => { const v = V[r.k];
+    return `<a class="lqrow ${r.k}" href="${r.link}" target="_blank" rel="noopener"><span class="lql">${r.l}<small>${r.t ? esc(r.t) : ""}${!v.live && Q ? " · " + Ws("app data", "অ্যাপের ডেটা") : ""}</small></span><b>${v.p == null ? "—" : num(v.p, dec)}</b><span class="${v.chg > 0 ? "up" : v.chg < 0 ? "dn" : "mut"}">${v.chg == null ? "" : (v.chg > 0 ? "▲" : v.chg < 0 ? "▼" : "") + num(Math.abs(v.chg), 2) + "%"}</span><i>↗</i></a>`; }).join("")}</div>
+  <div class="lqsum">${basis != null ? `<div><small>${Ws("Basis now (near − spot)", "এখনকার বেসিস (নিয়ার − স্পট)")}</small><b class="${basis < 0 ? "up" : "dn"}">${basis > 0 ? "+" : ""}${num(basis, 2)}%</b></div>` : ""}${nn != null ? `<div><small>${Ws("Next − near", "নেক্সট − নিয়ার")}</small><b class="${nn < 0 ? "up" : "dn"}">${nn > 0 ? "+" : ""}${num(nn, 2)}%</b></div>` : ""}
+  ${key != null ? `<div><small>${Ws("Right now", "এই মুহূর্তে")}</small><b class="${back ? "up" : "mut"}">${back ? Ws("Backwardation", "ব্যাকওয়ার্ডেশন") : Ws("Contango", "কন্টাঙ্গো")}</b></div>` : ""}</div>
+  <p class="ev-t">${Ws("Tap any row to open that exact contract live on TradingView (or NSE for the stock). NSE prices are 15 min delayed; MCX is real-time.", "যেকোনো সারিতে ট্যাপ করে TradingView-তে (শেয়ারের জন্য NSE-তে) ঠিক সেই কন্ট্র্যাক্ট লাইভ খুলুন। NSE দাম ১৫ মিনিট দেরিতে; MCX রিয়েল-টাইম।")}${x.t === "com" && x.ch === "metal" ? " " + Ws("Base-metal spot = LME × ₹/$ without import duty, so MCX trades above it.", "বেস-মেটাল স্পট = LME × ₹/$, আমদানি শুল্ক ছাড়া, তাই MCX এর উপরে থাকে।") : ""}</p>`;
+}
+async function lqTick() {
+  const el = document.getElementById("lq");
+  if (!el) { clearInterval(LQ.timer); LQ.timer = null; return; }
+  if (document.hidden || LQ.busy) return;
+  const x = ((D.fut && D.fut.items) || []).find(i => i.s === el.dataset.sym); if (!x) return;
+  const rows = lqRows(x), t = rows.filter(r => r.t).map(r => r.t); if (rows.some(r => r.fx)) t.push("FX_IDC:USDINR");
+  LQ.busy = true;
+  try {
+    const r = await fetch(liveUrl() + "/quote?t=" + encodeURIComponent(t.join(",")), {cache: "no-store"});
+    const j = r.ok ? await r.json() : null;
+    if (j && j.ok && Object.keys(j.q || {}).length) { LQ.data = j.q; LQ.ts = j.ts; LQ.err = null; }
+    else LQ.err = r.status === 404 || (j && j.app) ? Ws("Live quotes need the updated helper (see the Data status tab → Live helper). Showing the app's 5-minute prices; tap a row to see it live.", "লাইভ দামের জন্য হেল্পার আপডেট দরকার। এখন অ্যাপের ৫-মিনিটের দাম দেখাচ্ছে; সারিতে ট্যাপ করে লাইভ দেখুন।") : Ws("Live source didn't answer — retrying. Tap a row to see it live.", "লাইভ সোর্স উত্তর দেয়নি — আবার চেষ্টা হচ্ছে। সারিতে ট্যাপ করে লাইভ দেখুন।");
+  } catch (e) { LQ.err = Ws("No connection to the live helper — retrying. Tap a row to see it live.", "লাইভ হেল্পারে সংযোগ নেই — আবার চেষ্টা হচ্ছে। সারিতে ট্যাপ করে লাইভ দেখুন।"); }
+  LQ.busy = false;
+  const el2 = document.getElementById("lq"); if (el2 && el2.dataset.sym === x.s) el2.innerHTML = lqHTML(x);
+}
+function lqStart() {
+  const el = document.getElementById("lq");
+  if (!el) { if (LQ.timer) { clearInterval(LQ.timer); LQ.timer = null; } return; }
+  if (LQ.sym !== el.dataset.sym) { LQ.sym = el.dataset.sym; LQ.data = null; LQ.err = null; LQ.ts = null; lqTick(); }
+  if (!LQ.timer) LQ.timer = setInterval(lqTick, 10000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && document.getElementById("lq")) lqTick(); });
+
 function futDetail(sym) {
   const x = ((D.fut && D.fut.items) || []).find(i => i.s === sym);
   if (!x) return `<div class="empty">${Ws("Not found.", "পাওয়া যায়নি।")}</div>`;
@@ -131,7 +190,7 @@ function futDetail(sym) {
   const com = x.t === "com", dec = x.spot && x.spot > 5000 ? 1 : 2;
   const link = com ? `https://www.tradingview.com/symbols/MCX-${x.s}1!/` : `https://www.nseindia.com/get-quotes/derivatives?symbol=${encodeURIComponent(x.s)}`;
   const curveCol = x.st === "back" ? "var(--up)" : "var(--a1)";
-  return `<h2>⏳ ${fname(x)} ${stBadge(x)}</h2>${liveBar()}
+  return `<h2>⏳ ${fname(x)} ${stBadge(x)}</h2><div class="card lq" id="lq" data-sym="${esc(x.s)}">${lqHTML(x)}</div>${liveBar()}
   <div class="card"><div class="fkpi"><div><small>${com ? Ws("Next − Near", "নেক্সট − নিয়ার") : Ws("Basis (Near − Spot)", "বেসিস (নিয়ার − স্পট)")}</small><b class="${x.b < 0 ? "up" : x.b > 0 ? "dn" : ""}">${pc2(x.b)}</b></div>${com && x.spot ? `<div><small>${Ws("Spot", "স্পট")} · ${esc(x.ssrc || "")}</small><b>${x.sref ? "≈" : ""}${num(x.spot, 2)}</b></div><div><small>${Ws("Near − Spot", "নিয়ার − স্পট")}</small><b>${pc2(x.sb)}</b></div>` : ""}${com ? "" : `<div><small>${Ws("Annualised", "বার্ষিক হারে")}</small><b>${pc2(x.ann)}</b></div><div><small>${Ws("Next futures", "নেক্সট ফিউচার")}${x.c[1] ? " · " + new Date(x.c[1].x + "T00:00:00Z").toLocaleString("en-IN", {month: "short", timeZone: "UTC"}) : ""}</small><b>${x.c[1] ? num(x.c[1].p, 2) : "—"}</b></div>`}<div><small>${Ws("Days to expiry", "এক্সপায়ারি বাকি")}</small><b>${x.dte}</b></div></div>
   <div class="sh" style="margin-top:12px">📈 ${Ws("Term structure", "টার্ম স্ট্রাকচার")} ${com ? "" : Ws("(spot → futures)", "(স্পট → ফিউচার)")}</div>${lineSVG(pts, {col: curveCol, firstHollow: !!inCurve, d: dec, label: "term structure"})}
   <p class="ev-t">${x.st === "back" ? Ws("Curve slopes DOWN — later contracts are cheaper. Buyers want it NOW: tight supply or strong near-term demand.", "কার্ভ নিচের দিকে — পরের কন্ট্র্যাক্ট সস্তা। এখনই চাহিদা বেশি: সাপ্লাই টাইট বা কাছের চাহিদা শক্ত।") : Ws("Curve slopes UP — later contracts cost more (cost of carry: interest, storage). This is the normal state.", "কার্ভ উপরের দিকে — পরের কন্ট্র্যাক্ট দামি (ক্যারি খরচ: সুদ, স্টোরেজ)। এটাই স্বাভাবিক অবস্থা।")}</p></div>
@@ -1489,6 +1548,7 @@ function render() {
   const ep = document.getElementById("ecoP"); if (ep) ep.onchange = e => { ECO.p = e.target.value; render(); };
   const ecm = document.getElementById("ecoCm"); if (ecm) ecm.onchange = e => { ECO.cm = e.target.value; render(); };
   const tp = document.getElementById("trdP"); if (tp) tp.onchange = e => { TRD.per = e.target.value; render(); };
+  lqStart();
   const mp = document.getElementById("metP"); if (mp) mp.onchange = e => { MET.per = e.target.value; render(); };
   const esp = document.getElementById("ecoSpan"); if (esp) esp.onchange = e => { ECO.span = e.target.value; render(); };
   const fq = document.getElementById("fq");

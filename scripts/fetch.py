@@ -866,7 +866,7 @@ def _live_futures(F, nse_only=False):
                 c["p"] = d[0]; hit = True
                 if d[2]: c["oi"] = int(d[2])
                 if d[3] is not None: c["v"] = int(d[3])
-                c["tv"] = t
+                c["tk"] = t
         if not hit: continue
         n += 1
         x["lt"] = NOW.isoformat(); x["lm"] = (got.get(cs[0]) or got.get(spot) or [0, ""])[1]
