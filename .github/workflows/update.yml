@@ -41,7 +41,7 @@ jobs:
         run: |
           V=$(git rev-parse --short HEAD)
           echo "{\"v\":\"$V\",\"built\":\"$(date -u +%FT%TZ)\"}" > site/version.json
-          sed -i "s/__V__/$V/g" site/index.html
+          sed -i "s/__V__/$V/g" site/index.html site/app.js
       - name: Keep the hourly schedule alive (monthly heartbeat commit)
         if: github.event_name == 'schedule'
         run: |

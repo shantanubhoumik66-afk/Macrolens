@@ -38,10 +38,13 @@ function dv(id, v, unit) {
 }
 
 /* ---------------- updates ---------------- */
-let APPV = null;
-async function checkVersion() {
+const BUILD_V = "__V__";  // stamped with the commit id at deploy time
+let APPV = BUILD_V.startsWith("__") ? null : BUILD_V, NEWV = false;
+async function checkVersion(auto) {
   try { const r = await fetch("version.json?t=" + Date.now(), {cache: "no-store"}); const v = (await r.json()).v;
-    if (APPV === null) APPV = v; else if (v !== APPV) document.getElementById("newver").hidden = false;
+    if (APPV === null) APPV = v; else if (v !== APPV) { NEWV = true; document.getElementById("newver").hidden = false;
+      let tried = ""; try { tried = sessionStorage.getItem("ml-upd") || ""; } catch (e) {}
+      if (auto && tried !== v) { try { sessionStorage.setItem("ml-upd", v); } catch (e) {} updateNow(); } }
     return v; } catch (e) { return null; }
 }
 async function updateNow(btn) {
@@ -1750,10 +1753,11 @@ function tick() {
   const arc = document.getElementById("arc"); if (arc) arc.style.strokeDashoffset = 327 * Math.min(left / (24 * 36e5), 1);
 }
 function afterRender() { const n = document.getElementById("needle"); if (n) requestAnimationFrame(() => requestAnimationFrame(() => { n.style.transform = `rotate(${n.dataset.a}deg)`; })); tick(); }
-render(); load(); checkVersion();
+render(); load(); checkVersion(true);
 setInterval(tick, 1000);
-setInterval(checkVersion, 10 * 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); checkVersion(); } });
+setInterval(() => checkVersion(false), 2 * 60000);
+/* coming back to the app: if a newer version was published, switch to it straight away */
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); checkVersion(true); } });
 setInterval(() => { if (!document.hidden && !document.querySelector("details[open]") && !document.getElementById("q") && !document.querySelector(".flip.f") && S.tab !== "sig" && !document.querySelector(".sheet")) render(); }, 60000);   // refresh countdowns
 setInterval(() => { if (!document.hidden) load(); }, 15 * 60000);  // pick up the hourly data
 // new releases: the server republishes within minutes of a release; check every minute and reload at once
