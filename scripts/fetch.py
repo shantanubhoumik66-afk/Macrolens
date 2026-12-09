@@ -244,7 +244,7 @@ def fetch_data():
         bad("rbi:check", e)
     # US releases: Trading Economics is the source (it posts within minutes; FRED can lag by hours)
     for iid, path in TE_US.items():
-        if FAST and iid not in ("us_nfp", "us_unrate", "us_claims", "us_cpi", "us_core_cpi"):
+        if FAST and iid not in ("us_nfp", "us_unrate", "us_claims", "us_cpi", "us_core_cpi", "eia_crude", "eia_gas"):
             for itm in items:
                 if itm["id"] == iid and prev_pub.get(iid, {}).get("src") == "Trading Economics": itm.update({k: prev_pub[iid][k] for k in ("value", "prev", "date", "src", "url", "hist") if k in prev_pub[iid]})
             continue
@@ -261,6 +261,8 @@ def fetch_data():
                 itm.update({"value": r["value"], "prev": r["prev"] if r["prev"] is not None else itm.get("prev"), "date": r["date"],
                             "value_txt": r["value_txt"], "prev_txt": r["prev_txt"]})
                 if r["fc_next"]: itm["fc_next"] = r["fc_next"]
+                if iid == "eia_crude" and isinstance(itm.get("rows"), list) and not any(x.get("d") == r["date"] for x in itm["rows"]):
+                    itm["rows"] = (itm["rows"] + [{"d": r["date"], "a": r["value"], "p": r["prev"]}])[-26:]  # weekly table used by Signals
             itm.update({"src": "Trading Economics", "url": r["url"]})
             p0 = prev_pub.get(iid)
             itm["changed"] = (NOW.isoformat() if p0 and (p0.get("date") != itm["date"] or p0.get("value") != itm["value"]) else (p0 or {}).get("changed"))
@@ -464,7 +466,7 @@ def te_rel(path):
 
 TE_US = {"us_nfp": "united-states/non-farm-payrolls", "us_unrate": "united-states/unemployment-rate", "us_cpi": "united-states/inflation-cpi",
          "us_core_cpi": "united-states/core-inflation-rate", "us_claims": "united-states/jobless-claims", "us_gdp": "united-states/gdp-growth",
-         "fed_funds": "united-states/interest-rate"}
+         "fed_funds": "united-states/interest-rate", "eia_crude": "united-states/crude-oil-stocks-change", "eia_gas": "united-states/natural-gas-stocks-change"}
 
 
 def fetch_te(prev_pub):
