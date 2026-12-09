@@ -378,7 +378,7 @@ def te_page(path):
         raise RuntimeError("no summary on page")
     desc = m.group(1)
     sent = desc.split(". ")[0]
-    val = re.search(r"\b(?:to|at|by|expanded|grew|contracted|shrank|advanced)\s+(-?\d[\d,]*\.?\d*)", sent)
+    val = re.search(r"\b(?:to|at|by|expanded|grew|contracted|shrank|advanced|increased|decreased|rose|fell)\s+(-?\d[\d,]*\.?\d*)", sent)
     if not val:
         raise RuntimeError("value not found: " + sent[:120])
     prev = re.search(r"\bfrom\s+(-?\d[\d,]*\.?\d*)", sent)
@@ -460,7 +460,15 @@ def te_rel(path):
     else:
         raise RuntimeError("reference not understood: " + ref)
     i = rows.index(last); nxt = rows[i + 1] if i + 1 < len(rows) else None
-    return {"value": num(cell(last, "actual")), "prev": num(cell(last, "previous")), "date": per, "value_txt": cell(last, "actual"),
+    def when(r):  # release date + time from the row's first cells (Trading Economics shows UTC to our server)
+        dm = re.search(r"(20\d\d-\d\d-\d\d)</td>\s*<td[^>]*>\s*(\d{1,2}:\d\d\s*[AP]M)?", r or "")
+        if not dm: return None
+        try:
+            t = datetime.strptime(dm.group(1) + " " + (dm.group(2) or "12:00 PM").replace("  ", " "), "%Y-%m-%d %I:%M %p")
+            return t.replace(tzinfo=timezone.utc).isoformat()
+        except Exception:
+            return dm.group(1) + "T12:00:00+00:00"
+    return {"rel": when(last), "next": when(nxt), "value": num(cell(last, "actual")), "prev": num(cell(last, "previous")), "date": per, "value_txt": cell(last, "actual"),
             "prev_txt": cell(last, "previous"), "fc_next": (cell(nxt, "consensus") or cell(nxt, "forecast")) if nxt else "", "url": "https://tradingeconomics.com/" + path}
 
 
@@ -1465,6 +1473,88 @@ def fetch_metal_news(M):
     ok("metals:news", f"{len(keep)} supply headlines from {n_ok} searches")
 
 
+# ---------- key releases by country (Economy → Data status): previous, current, next release ----------
+KR_IND = [("mpmi", "manufacturing-pmi"), ("spmi", "services-pmi"), ("jobs", {"US": "non-farm-payrolls", "*": "unemployment-rate"}), ("cpi", "consumer-price-index-cpi"),
+          ("core_mom", "core-inflation-rate-mom"), ("core_yoy", "core-inflation-rate"), ("infl_mom", "inflation-rate-mom"), ("infl_yoy", "inflation-cpi"),
+          ("gdp", {"IN": "gdp-growth-annual", "*": "gdp-growth"}), ("rate", "interest-rate"), ("cars", {"US": "total-vehicle-sales", "*": "car-registrations"})]
+KR_C = {"IN": "india", "US": "united-states", "CN": "china", "JP": "japan"}
+KR_SIB = {"cpi": "infl_yoy", "core_mom": "core_yoy", "core_yoy": "infl_yoy", "infl_mom": "infl_yoy"}  # released together
+
+
+def _bizday(y, m, n):  # n-th weekday of a month
+    d, k = date(y, m, 1), 0
+    while True:
+        if d.weekday() < 5:
+            k += 1
+            if k == n: return d
+        d += timedelta(days=1)
+
+
+def _kr_estimate(key, c, per, rel=None):
+    """Next release when the page has no calendar row: rule of thumb from the usual schedule (marked approximate)."""
+    if rel and key not in ("mpmi", "spmi", "cars", "rate"):  # same day next month (quarterly: +3 months)
+        t = datetime.fromisoformat(rel); q = bool(per and ("Q" in per or key == "gdp")); n = 3 if q else 1
+        while t <= NOW:
+            mo = t.month - 1 + n; y = t.year + mo // 12; mo = mo % 12 + 1
+            t = t.replace(year=y, month=mo, day=min(t.day, 28))
+        return t.isoformat()
+    if not per or len(per) < 7 or "Q" in per: return None
+    y, m = int(per[:4]), int(per[5:7]); y2, m2 = (y + (m == 12), m % 12 + 1)  # month after the reference month = release month of the latest figure
+    y3, m3 = (y2 + (m2 == 12), m2 % 12 + 1)  # the next figure comes out one month later
+    if key == "mpmi": d = _bizday(y3, m3, 1)
+    elif key == "spmi": d = _bizday(y3, m3, 3)
+    elif key == "cars": d = date(y3, m3, {"IN": 7, "CN": 10, "JP": 1}.get(c, 3))
+    else: return None
+    return datetime(d.year, d.month, d.day, 5, 0, tzinfo=timezone.utc).isoformat()
+
+
+def fetch_keyrel():
+    prev = load_prev("keyrel.json") or {}
+    K = {"updated": NOW.isoformat(), "c": prev.get("c", {})}
+    n_chk = n_fail = 0
+    for c, slug in KR_C.items():
+        rows = K["c"].setdefault(c, {})
+        for key, pg in KR_IND:
+            path = slug + "/" + (pg if isinstance(pg, str) else pg.get(c, pg["*"]))
+            r0 = rows.get(key) or {}
+            due = FORCE or not r0.get("chk") or (NOW - datetime.fromisoformat(r0["chk"])).total_seconds() > 6 * 3600
+            nx = r0.get("next")
+            if nx and not due:
+                ts = datetime.fromisoformat(nx)
+                due = ts - timedelta(minutes=2) <= NOW <= ts + timedelta(days=2) and (NOW - datetime.fromisoformat(r0["chk"])).total_seconds() > 150
+            if not due: continue
+            if FAST and not (nx and datetime.fromisoformat(nx) - timedelta(minutes=2) <= NOW <= datetime.fromisoformat(nx) + timedelta(days=2)): continue
+            n_chk += 1
+            try:
+                try:
+                    r = te_rel(path)
+                    row = {"v": r["value"], "vt": r["value_txt"], "p": r["prev"], "pt": r["prev_txt"], "per": r["date"], "rel": r.get("rel"), "next": r.get("next"),
+                           "fc": r.get("fc_next") or "", "est": False}
+                except Exception:
+                    r = te_page(path)
+                    row = {"v": r["value"], "vt": None, "p": r["prev"], "pt": None, "per": r["ref"], "rel": None, "next": None, "fc": "", "est": True}
+                row.update({"url": "https://tradingeconomics.com/" + path, "chk": NOW.isoformat()})
+                if r0.get("v") is not None and (r0.get("v") != row["v"] or r0.get("per") != row["per"]):
+                    row["chg"] = NOW.isoformat()  # a new figure arrived
+                else:
+                    row["chg"] = r0.get("chg")
+                rows[key] = row
+            except Exception as e:
+                n_fail += 1
+                if r0: r0["chk"] = NOW.isoformat()
+                else: rows[key] = {"na": True, "chk": NOW.isoformat(), "url": "https://tradingeconomics.com/" + path}
+            time.sleep(.6)
+        for key, row in rows.items():  # fill missing next-release dates
+            if row.get("na") or (row.get("next") and not row.get("nest")): continue
+            sib = rows.get(KR_SIB.get(key, ""), {})
+            if sib.get("next") and not sib.get("nest"): row["next"], row["nest"] = sib["next"], False
+            else:
+                e = _kr_estimate(key, c, row.get("per"), row.get("rel"))
+                if e: row["next"], row["nest"] = e, True
+    save("keyrel.json", K)
+    ok("keyrel", f"{n_chk} checked, {n_fail} unavailable")
+
+
 def fetch_metals():
     prev = load_prev("metals.json")
     try:
@@ -1555,7 +1645,7 @@ def fetch_metals():
 
 if __name__ == "__main__":
     if FUT_ONLY:  # 5-minute market-hours run: refresh futures prices only, republish everything else as it is
-        keep = {fn: load_prev(fn) for fn in ("prices.json", "data.json", "calendar.json", "news.json", "economy.json", "trade.json", "metals.json", "status.json")}
+        keep = {fn: load_prev(fn) for fn in ("prices.json", "data.json", "calendar.json", "news.json", "economy.json", "trade.json", "metals.json", "keyrel.json", "status.json")}
         if all(keep.values()):
             for fn, v in keep.items():
                 if fn != "status.json": save(fn, v)
@@ -1571,6 +1661,10 @@ if __name__ == "__main__":
     fetch_economy()
     fetch_trade()
     fetch_metals()
+    try:
+        fetch_keyrel()
+    except Exception as e:
+        bad("keyrel", e)
     if FAST:
         st = load_prev("status.json").get("sources", {}); st.update(STATUS); STATUS.clear(); STATUS.update(st)
     save("status.json", {"updated": NOW.isoformat(), "sources": STATUS, "fast": FAST})

@@ -57,11 +57,12 @@ async function updateNow(btn) {
 let J_BUST = 0;
 async function j(f) { const r = await fetch(`data/${f}?t=${J_BUST || Math.floor(Date.now() / 300000)}`, J_BUST ? {cache: "no-store"} : undefined); if (!r.ok) throw new Error(f); return r.json(); }
 async function load() {
-  const [p, d, c, n, s, f, ec, tr, mt] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json"), j("economy.json"), j("trade.json"), j("metals.json")]);
+  const [p, d, c, n, s, f, ec, tr, mt, kr] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json"), j("economy.json"), j("trade.json"), j("metals.json"), j("keyrel.json")]);
   if (f.value) D.fut = f.value;
   if (ec.value) D.eco = ec.value;
   if (tr.value) D.trade = tr.value;
   if (mt.value) D.met = mt.value;
+  if (kr.value) D.kr = kr.value;
   if (p.value) { D.prices = p.value.items; D.upd.prices = p.value.updated; }
   if (d.value) { D.data = d.value.items; D.upd.data = d.value.updated; }
   if (c.value) { D.cal = c.value.events.filter(e => EVENTS[e.id]); }
@@ -845,13 +846,64 @@ function statusRows() {
   for (const r of rows) { const pe = periodEnd(r.k), lim = FREQ.find(f => f[0] === r.f)[2]; r.age = pe ? Math.floor((now - pe) / 864e5) : null; r.late = r.age != null && r.age > lim; r.nx = nextDue(r); }
   return rows;
 }
+
+/* ---------- Key releases by country: PMI, jobs, CPI, core & headline inflation, GDP, policy rate, car sales ---------- */
+const KR = {c: "IN"};
+const KR_ROWS = [["mpmi", "🏭", {en: "PMI (Manufacturing)", bn: "PMI (ম্যানুফ্যাকচারিং)"}], ["spmi", "🛎", {en: "PMI (Services)", bn: "PMI (সার্ভিস)"}],
+  ["jobs", "👷", c => c === "US" ? {en: "Jobs (NFP)", bn: "চাকরি (NFP)"} : {en: "Jobs — unemployment rate", bn: "চাকরি — বেকারত্বের হার"}], ["cpi", "🧾", {en: "CPI (index level)", bn: "CPI (সূচক মান)"}],
+  ["core_mom", "🎯", {en: "Core inflation MoM", bn: "Core inflation MoM"}], ["core_yoy", "🎯", {en: "Core inflation YoY", bn: "Core inflation YoY"}],
+  ["infl_mom", "🔥", {en: "Inflation MoM", bn: "Inflation MoM"}], ["infl_yoy", "🔥", {en: "Inflation YoY", bn: "Inflation YoY"}],
+  ["gdp", "📊", c => c === "IN" ? {en: "GDP growth YoY (India publishes yearly growth)", bn: "GDP বৃদ্ধি YoY (ভারত বার্ষিক হার প্রকাশ করে)"} : {en: "GDP QoQ", bn: "GDP QoQ"}],
+  ["rate", "🏦", c => ({en: {IN: "RBI repo rate", US: "Fed rate", CN: "PBoC loan prime rate", JP: "BoJ rate"}[c], bn: {IN: "RBI রেপো রেট", US: "Fed রেট", CN: "PBoC LPR", JP: "BoJ রেট"}[c]})],
+  ["cars", "🚗", c => c === "US" ? {en: "Car sales (vehicle sales, annual rate)", bn: "গাড়ি বিক্রি (বার্ষিক হারে)"} : {en: "Car sales (registrations)", bn: "গাড়ি বিক্রি (রেজিস্ট্রেশন)"}]];
+function krPer(per, key) {
+  if (!per) return "";
+  if (key === "rate") return Ws("decision ", "সিদ্ধান্ত ") + fmtT(per + "T12:00:00Z", {day: "numeric", month: "short", year: "numeric"});
+  const q = per.match(/^(\d{4})-Q(\d)$/); if (q) return `Q${q[2]} ${q[1]}`;
+  const m = per.match(/^(\d{4})-(\d\d)/); if (!m) return per;
+  if (key === "gdp") return `Q${Math.ceil(+m[2] / 3)} ${m[1]}`;
+  return MON3[+m[2] - 1] + " " + m[1];
+}
+function krNum(r, key, which) {
+  const t = which === "v" ? r.vt : r.pt, v = which === "v" ? r.v : r.p;
+  if (t) return esc(t);
+  if (v == null) return "—";
+  if (key === "cars" && Math.abs(v) >= 1000) return v.toLocaleString("en-IN");
+  if (/_mom|_yoy|gdp|rate|jobs/.test(key) && key !== "jobs") return num(v, 2).replace(/\.?0+$/, "") + "%";
+  return num(v, Math.abs(v) >= 100 ? 2 : 1);
+}
+function krWhen(ts) {
+  if (!ts) return "";
+  const ms = new Date(ts) - Date.now(), d = Math.floor(Math.abs(ms) / 864e5), h = Math.floor(Math.abs(ms) % 864e5 / 36e5), mi = Math.floor(Math.abs(ms) % 36e5 / 6e4);
+  if (ms < 0) return "";
+  return d ? Ws(`in ${d}d ${h}h`, `${d} দিন ${h} ঘণ্টা পরে`) : h ? Ws(`in ${h}h ${mi}m`, `${h} ঘণ্টা ${mi} মিনিট পরে`) : Ws(`in ${mi} min`, `${mi} মিনিট পরে`);
+}
+function keyRelCard() {
+  const K = D.kr && D.kr.c; if (!K) return "";
+  const c = ["IN", "US", "CN", "JP"].includes(DST.c) ? DST.c : KR.c, rows = K[c] || {}, now = Date.now();
+  const chip = k => `<button class="chip" aria-pressed="${c === k}" data-krc="${k}">${ECO_CTRY[k].f} ${ws(ECO_CTRY[k])}</button>`;
+  const dt = ts => fmtT(ts, {weekday: "short", day: "numeric", month: "short"}) + " · " + hm(ts) + " IST";
+  const body = KR_ROWS.map(([k, ic, nm]) => { const r = rows[k] || {}, name = ws(typeof nm === "function" ? nm(c) : nm);
+    if (r.na || r.v == null) return `<div class="krrow na"><div class="krn">${ic} ${name}</div><div class="ev-t">${Ws("Not published for this country on Trading Economics", "এই দেশের জন্য Trading Economics-এ প্রকাশিত হয় না")}</div></div>`;
+    const nx = r.next ? new Date(r.next) : null, due = nx && nx <= now && now - nx < 2 * 864e5 && !(r.chg && new Date(r.chg) >= nx - 6e4), fresh = r.chg && now - new Date(r.chg) < 864e5;
+    const today = nx && nx > now && nx - now < 864e5;
+    const d = r.p != null ? r.v - r.p : null;
+    return `<a class="krrow${fresh ? " fresh" : ""}${due ? " due" : ""}" href="${esc(r.url)}" target="_blank" rel="noopener">
+      <div class="krn">${ic} ${name}${fresh ? ` <span class="krb new">🆕 ${Ws("new", "নতুন")}</span>` : ""}</div>
+      <div class="krv"><span><small>${Ws("Previous", "আগের")}</small><b>${krNum(r, k, "p")}</b></span><span class="cur"><small>${Ws("Current", "বর্তমান")} · ${krPer(r.per, k)}</small><b>${krNum(r, k, "v")}${d == null || d === 0 ? "" : ` <i class="krar">${d > 0 ? "▲" : "▼"}</i>`}</b></span>${r.fc ? `<span><small>${Ws("Forecast", "পূর্বাভাস")}</small><b>${esc(r.fc)}</b></span>` : ""}</div>
+      <div class="krt">${r.rel ? `<span>✅ ${Ws("Released", "প্রকাশ")} ${fmtT(r.rel, {day: "numeric", month: "short"})}</span>` : ""}${nx ? `<span class="${today ? "today" : ""}">⏭ ${Ws("Next", "পরের")}: ${r.nest ? "≈ " : ""}${r.nest ? fmtT(r.next, {day: "numeric", month: "short", year: "numeric"}) : dt(r.next)}${due ? ` · <b class="krb due">⏳ ${Ws("due — updating", "সময় হয়েছে — আপডেট হচ্ছে")}</b>` : ` · <b>${krWhen(r.next)}</b>`}</span>` : ""}</div></a>`; }).join("");
+  return `<div class="card krcard"><div class="sh">📋 ${Ws("Key releases — previous, current & next date", "মূল প্রকাশ — আগের, বর্তমান ও পরের তারিখ")} <small class="ev-t">Trading Economics</small></div>
+    <div class="chips">${["IN", "US", "CN", "JP"].map(chip).join("")}</div><div class="krgrid">${body}</div>
+    <p class="ev-t">${Ws(`Checked again a couple of minutes after each release time, and every 6 hours otherwise (last check ${fmtT(D.kr.updated, {day: "numeric", month: "short", hour: "numeric", minute: "2-digit"})}). "≈" = estimated from the usual schedule. Times in IST. Tap a row to open it on Trading Economics.`, `প্রতিটি প্রকাশের সময়ের কয়েক মিনিট পরে আবার দেখা হয়, অন্য সময় প্রতি ৬ ঘণ্টায় (শেষ যাচাই ${fmtT(D.kr.updated, {day: "numeric", month: "short", hour: "numeric", minute: "2-digit"})})। "≈" = সাধারণ সূচি থেকে আনুমানিক। সময় ভারতীয়। সারিতে ট্যাপ করলে Trading Economics খুলবে।`)}</p></div>`;
+}
+
 function statusView() {
   const all = statusRows(), flag = {IN: "🇮🇳", US: "🇺🇸", CN: "🇨🇳", JP: "🇯🇵", GL: "🌐"};
   const rows = all.filter(r => (DST.c === "all" || r.c === DST.c) && (!DST.late || r.late));
   const nLate = all.filter(r => r.late).length, srv = [[Ws("Prices", "দাম"), D.upd.prices], [Ws("Economy", "অর্থনীতি"), D.eco && D.eco.updated], [Ws("Trade & BoP", "বাণিজ্য"), D.trade && D.trade.updated], [Ws("Weekly data", "সাপ্তাহিক ডেটা"), D.upd.data], [Ws("Futures", "ফিউচার"), D.fut && (D.fut.live_ts || D.fut.updated)]];
   const tm = t => t ? fmtT(t, {day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true}) : "—";
   const chip = (k, l) => `<button class="chip" aria-pressed="${DST.c === k}" data-dst="${k}">${l}</button>`;
-  return `<div class="card esum"><div class="erow"><div><div class="sh" style="margin:0">📅 ${Ws("Data status — every figure, current vs previous", "ডেটা স্ট্যাটাস — প্রতিটি সংখ্যা, বর্তমান বনাম আগের")}</div><small class="ev-t">${all.length} ${Ws("figures", "টি সংখ্যা")} · ${nLate ? `<span class="stale">${nLate} ${Ws("look late", "দেরিতে")}</span>` : `<span class="fresh">${Ws("all current", "সব সাম্প্রতিক")}</span>`} · ${Ws("you checked", "আপনি দেখেছেন")} ${tm(D.checked)}</small></div>
+  return keyRelCard() + `<div class="card esum"><div class="erow"><div><div class="sh" style="margin:0">📅 ${Ws("Data status — every figure, current vs previous", "ডেটা স্ট্যাটাস — প্রতিটি সংখ্যা, বর্তমান বনাম আগের")}</div><small class="ev-t">${all.length} ${Ws("figures", "টি সংখ্যা")} · ${nLate ? `<span class="stale">${nLate} ${Ws("look late", "দেরিতে")}</span>` : `<span class="fresh">${Ws("all current", "সব সাম্প্রতিক")}</span>`} · ${Ws("you checked", "আপনি দেখেছেন")} ${tm(D.checked)}</small></div>
   <button class="chip refbtn" data-dsref="1">↻ ${Ws("Refresh data", "ডেটা রিফ্রেশ")}</button></div>
   <div class="srvt">${srv.map(([n, t]) => `<span>${n}: <b>${tm(t)}</b></span>`).join("")}</div>
   <p class="ev-t" style="margin:4px 0 0">${Ws("The server collects new data every hour (futures every 5 minutes in market hours). Refresh loads the newest copy straight away.", "সার্ভার প্রতি ঘণ্টায় নতুন ডেটা আনে (বাজার চলাকালীন ফিউচার প্রতি ৫ মিনিটে)। রিফ্রেশ চাপলে সঙ্গে সঙ্গে সর্বশেষ কপি লোড হয়।")}</p></div>
@@ -1719,6 +1771,7 @@ document.addEventListener("click", e => {
   if (t.dataset.livesave) { const v = (document.getElementById("liveUrl").value || "").trim(); try { localStorage.setItem("ml-live-url", v); } catch (e) {} D.live = null; pollLive(true); return; }
   if (t.dataset.dst) { DST.c = t.dataset.dst; render(); return; }
   if (t.dataset.dslate) { DST.late = !DST.late; render(); return; }
+  if (t.dataset.krc) { KR.c = t.dataset.krc; DST.c = t.dataset.krc; render(); return; }
   if (t.dataset.dsref) { t.disabled = true; t.textContent = "…"; J_BUST = Date.now(); load().then(() => { J_BUST = 0; toast(Ws("Data refreshed", "ডেটা রিফ্রেশ হয়েছে")); }); return; }
   if (t.dataset.fisc) { FISC.scen = t.dataset.fisc; render(); return; }
   if (t.dataset.metV) { MET.view = t.dataset.metV; render(); return; }
