@@ -1,10 +1,5 @@
-import sys,json,base64,gzip;sys.path.insert(0,"scripts")
-import fetch
-fetch.FORCE=True
-fetch.fetch_keyrel()
-d=json.load(open("site/data/keyrel.json"))
-for c,rows in d["c"].items():
-    for k,r in rows.items(): print("K",c,k,r.get("na"),r.get("vt") or r.get("v"),r.get("pt") or r.get("p"),r.get("per"),r.get("rel"),r.get("next"),r.get("nest"),r.get("fc"))
-print("ST",[x for x in json.dumps(fetch.STATUS).split("},") if "keyrel" in x])
-b=base64.b64encode(gzip.compress(json.dumps(d).encode())).decode()
-for i in range(0,len(b),3000): print("B64",b[i:i+3000])
+import json,urllib.request,time
+d=json.loads(urllib.request.urlopen(f"https://shantanubhoumik66-afk.github.io/Macrolens/data/keyrel.json?x={time.time()}",timeout=30).read())
+print("U",d["updated"],{c:len(r) for c,r in d["c"].items()})
+for c in ("IN","US"):
+  for k in ("gdp","cars","infl_yoy"): r=d["c"][c].get(k,{}); print("K",c,k,r.get("vt") or r.get("v"),r.get("per"),r.get("next"),r.get("nest"))
