@@ -69,7 +69,7 @@ export default {
     if (w) ctx.waitUntil(check(env, w[2]));
     else if (m % 15 === 0) ctx.waitUntil(check(env, [["india", "united-states", "china", "japan"][(m / 15) % 4]]));
   },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url), cors = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json", "Cache-Control": "no-store"};
     if (url.pathname === "/latest") {
       const s = JSON.parse((await env.LIVE.get("latest")) || "{}"); s.checked = (await env.LIVE.get("checked")) || s.checked;
@@ -78,6 +78,29 @@ export default {
     if (url.pathname === "/init") {  // first run: read all four countries once
       const r = await check(env, ["india", "united-states", "china", "japan"], true);
       return new Response(JSON.stringify({ok: true, countries: Object.keys(r.store.countries), err: r.store.err || null}), {headers: cors});
+    }
+    if (url.pathname === "/chart") {  // price history for the app's live charts (Yahoo Finance), cached 20 s
+      const sym = url.searchParams.get("s") || "", R = {"1d": "5m", "5d": "15m", "1mo": "60m", "6mo": "1d", "1y": "1d", "5y": "1wk"}, rg = url.searchParams.get("r") || "1d";
+      if (!/^[A-Za-z0-9^=.&_-]{1,24}$/.test(sym) || !R[rg]) return new Response(JSON.stringify({ok: false, err: "bad symbol or range"}), {status: 400, headers: cors});
+      const cache = caches.default, key = new Request("https://chart.cache/" + sym + "/" + rg);
+      const hit = await cache.match(key); if (hit) { const r = new Response(hit.body, hit); Object.entries(cors).forEach(([k, v]) => r.headers.set(k, v)); return r; }
+      try {
+        const yr = rg === "1d" ? "5d" : rg;  // "1d" returns nothing on holidays, so take 5 days and keep the last session
+        const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${yr}&interval=${R[rg]}&includePrePost=false`, {headers: {"User-Agent": UA}});
+        const j = await r.json(), res = j.chart && j.chart.result && j.chart.result[0];
+        if (!res) return new Response(JSON.stringify({ok: false, err: (j.chart && j.chart.error && j.chart.error.description) || "no data"}), {status: 404, headers: cors});
+        const q = (res.indicators.quote || [{}])[0], t = res.timestamp || [], rows = [];
+        for (let i = 0; i < t.length; i++) if (q.close && q.close[i] != null) rows.push([t[i], q.open[i], q.high[i], q.low[i], q.close[i]]);
+        let out = rows;
+        if (rg === "1d" && rows.length) { const day = x => new Date((x + (res.meta.gmtoffset || 0)) * 1000).toISOString().slice(0, 10), last = day(rows[rows.length - 1][0]); out = rows.filter(x => day(x[0]) === last); }
+        const m = res.meta, body = JSON.stringify({ok: true, s: sym, r: rg, ts: new Date().toISOString(), name: m.longName || m.shortName || sym, cur: m.currency, tz: m.exchangeTimezoneName,
+          price: m.regularMarketPrice, prev: rg === "1d" ? (out.length && rows.length > out.length ? rows[rows.length - out.length - 1][4] : m.chartPreviousClose) : m.chartPreviousClose, rows: out});
+        const resp = new Response(body, {headers: {...cors, "Content-Type": "application/json", "Cache-Control": "max-age=20"}});
+        ctx.waitUntil(cache.put(key, resp.clone()));
+        return resp;
+      } catch (e) {
+        return new Response(JSON.stringify({ok: false, err: String(e)}), {status: 502, headers: cors});
+      }
     }
     if (url.pathname === "/quote") {  // live prices for one futures instrument: spot + near + next contracts (TradingView)
       const t = [...new Set((url.searchParams.get("t") || "").split(","))].filter(x => /^(NSE|MCX|NYMEX|COMEX|LME|FX_IDC|TVC):[A-Z0-9_!.]{1,30}$/.test(x)).slice(0, 8);
@@ -93,6 +116,6 @@ export default {
         return new Response(JSON.stringify({ok: false, err: String(e)}), {status: 502, headers: cors});
       }
     }
-    return new Response(JSON.stringify({ok: true, app: "MacroLens live helper", use: "/latest, /quote?t=NSE:RELIANCE"}), {headers: cors});
+    return new Response(JSON.stringify({ok: true, app: "MacroLens live helper", use: "/latest, /quote?t=NSE:RELIANCE, /chart?s=^NSEI&r=1d"}), {headers: cors});
   }
 };

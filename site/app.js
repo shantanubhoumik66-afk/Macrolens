@@ -57,12 +57,13 @@ async function updateNow(btn) {
 let J_BUST = 0;
 async function j(f) { const r = await fetch(`data/${f}?t=${J_BUST || Math.floor(Date.now() / 300000)}`, J_BUST ? {cache: "no-store"} : undefined); if (!r.ok) throw new Error(f); return r.json(); }
 async function load() {
-  const [p, d, c, n, s, f, ec, tr, mt, kr] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json"), j("economy.json"), j("trade.json"), j("metals.json"), j("keyrel.json")]);
+  const [p, d, c, n, s, f, ec, tr, mt, kr, chs] = await Promise.allSettled([j("prices.json"), j("data.json"), j("calendar.json"), j("news.json"), j("status.json"), j("futures.json"), j("economy.json"), j("trade.json"), j("metals.json"), j("keyrel.json"), j("charts.json")]);
   if (f.value) D.fut = f.value;
   if (ec.value) D.eco = ec.value;
   if (tr.value) D.trade = tr.value;
   if (mt.value) D.met = mt.value;
   if (kr.value) D.kr = kr.value;
+  if (chs.value) D.charts = chs.value;
   if (p.value) { D.prices = p.value.items; D.upd.prices = p.value.updated; }
   if (d.value) { D.data = d.value.items; D.upd.data = d.value.updated; }
   if (c.value) { D.cal = c.value.events.filter(e => EVENTS[e.id]); }
@@ -198,6 +199,92 @@ function lqStart() {
   if (!LQ.timer) LQ.timer = setInterval(lqTick, 10000);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && document.getElementById("lq")) lqTick(); });
+
+
+/* ---------- Live charts (Today tab): Nifty, Bank Nifty, Sensex, gold, Nasdaq, DXY, US 10Y + any NSE stock you add ---------- */
+const LC_DEF = [["^NSEI", "Nifty 50", "NSE:NIFTY"], ["^NSEBANK", "Bank Nifty", "NSE:BANKNIFTY"], ["^BSESN", "Sensex", "BSE:SENSEX"], ["GC=F", "Gold", "COMEX:GC1!"], ["SI=F", "Silver", "COMEX:SI1!"],
+  ["CL=F", "Crude oil", "NYMEX:CL1!"], ["^IXIC", "Nasdaq", "NASDAQ:IXIC"], ["DX-Y.NYB", "Dollar index (DXY)", "TVC:DXY"], ["^TNX", "US 10Y yield", "TVC:US10Y"]];
+const LCH = {s: "^NSEI", r: "1d", data: null, src: null, err: null, timer: null, busy: false, hover: null,
+  mine: (() => { try { return JSON.parse(localStorage.getItem("ml-chart-syms") || "[]"); } catch (e) { return []; } })()};
+const lcSave = () => { try { localStorage.setItem("ml-chart-syms", JSON.stringify(LCH.mine)); } catch (e) {} };
+const lcName = s => (LC_DEF.find(x => x[0] === s) || [])[1] || s.replace(/\.NS$/, "");
+const lcTV = s => (LC_DEF.find(x => x[0] === s) || [])[2] || "NSE:" + tvSym(s.replace(/\.NS$/, ""));
+function lcSvg(d) {
+  const rows = (d && d.rows) || []; if (rows.length < 2) return `<div class="empty">${Ws("No chart data for this range yet.", "এই সময়ের চার্ট ডেটা এখনও নেই।")}</div>`;
+  const W0 = 640, H0 = 260, pl = 8, pr = 72, pt = 12, pb = 26, c = rows.map(r => r[4]), lo0 = Math.min(...rows.map(r => r[3] ?? r[4]), d.r === "1d" && d.prev ? d.prev : Infinity), hi0 = Math.max(...rows.map(r => r[2] ?? r[4]), d.r === "1d" && d.prev ? d.prev : -Infinity);
+  const pad = (hi0 - lo0) * .06 || 1, lo = lo0 - pad, hi = hi0 + pad, X = i => pl + i / (rows.length - 1) * (W0 - pl - pr), Y = v => pt + (hi - v) / (hi - lo) * (H0 - pt - pb);
+  const base = d.r === "1d" && d.prev ? d.prev : c[0], upc = c[c.length - 1] >= base, col = upc ? "#2dffa2" : "#ff4d6d";
+  const line = rows.map((r, i) => (i ? "L" : "M") + X(i).toFixed(1) + "," + Y(r[4]).toFixed(1)).join("");
+  const dec = hi > 1000 ? 0 : hi > 50 ? 1 : 2, tz = d.tz || "Asia/Kolkata";
+  const ticks = [0, .25, .5, .75, 1].map(f => lo + (hi - lo) * f);
+  const lab = i => { const dt = new Date(rows[i][0] * 1000); return d.r === "1d" || d.r === "5d" ? dt.toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"}) : dt.toLocaleDateString("en-IN", {day: "numeric", month: "short", year: d.r === "5y" ? "2-digit" : undefined, timeZone: tz}); };
+  const xs = [0, Math.floor(rows.length / 3), Math.floor(rows.length * 2 / 3), rows.length - 1];
+  return `<svg viewBox="0 0 ${W0} ${H0}" class="lcsvg" id="lcsvg" preserveAspectRatio="none" role="img" aria-label="${esc(lcName(d.s))} chart"><defs><linearGradient id="lcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".35"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
+    ${ticks.map(v => `<line x1="${pl}" x2="${W0 - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(133,147,171,.15)"/><text x="${W0 - pr + 6}" y="${Y(v) + 4}" font-size="12.5" fill="#8593ab">${num(v, dec)}</text>`).join("")}
+    ${d.r === "1d" && d.prev ? `<line x1="${pl}" x2="${W0 - pr}" y1="${Y(d.prev)}" y2="${Y(d.prev)}" stroke="#8593ab" stroke-dasharray="4 4"/><text x="${pl + 4}" y="${Y(d.prev) - 4}" font-size="10" fill="#8593ab">${Ws("prev close", "আগের ক্লোজ")}</text>` : ""}
+    <path d="${line}L${X(rows.length - 1)},${H0 - pb}L${X(0)},${H0 - pb}Z" fill="url(#lcg)"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <circle cx="${X(rows.length - 1)}" cy="${Y(c[c.length - 1])}" r="4" fill="${col}"><animate attributeName="r" values="3;7;3" dur="1.6s" repeatCount="indefinite"/></circle>
+    ${xs.map((i, k) => `<text x="${Math.min(Math.max(X(i), 30), W0 - pr - 30)}" y="${H0 - 8}" font-size="11" fill="#8593ab" text-anchor="middle">${lab(i)}</text>`).join("")}
+    <g id="lchov" style="display:none"><line id="lchl" y1="${pt}" y2="${H0 - pb}" stroke="#e8f6ff" stroke-opacity=".5"/><circle id="lchc" r="4.5" fill="#e8f6ff"/></g>
+    <rect x="${pl}" y="${pt}" width="${W0 - pl - pr}" height="${H0 - pt - pb}" fill="transparent" id="lchit"/></svg>`;
+}
+function lcHead(d) {
+  if (!d || !d.rows || !d.rows.length) return "";
+  const last = d.rows[d.rows.length - 1][4], base = d.r === "1d" && d.prev ? d.prev : d.rows[0][4], ch = last - base, pc = ch / base * 100, dec = last > 1000 ? 2 : last > 50 ? 2 : 3;
+  const t = new Date(d.rows[d.rows.length - 1][0] * 1000).toLocaleString("en-IN", {day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"});
+  return `<div class="lchead"><div><div class="lcn">${esc(lcName(d.s))}</div><div class="ev-t">${esc(d.name || "")}${d.cur ? " · " + esc(d.cur) : ""}</div></div><div class="lcp"><b id="lcpx">${num(last, dec)}</b><span class="${ch >= 0 ? "up" : "dn"}">${ch >= 0 ? "▲" : "▼"} ${num(Math.abs(ch), dec)} (${num(Math.abs(pc), 2)}%)</span><small class="ev-t" id="lctm">${t} IST · ${d.r === "1d" ? Ws("vs prev close", "আগের ক্লোজের তুলনায়") : Ws("over range", "পুরো সময়ে")}</small></div></div>`;
+}
+function liveChartsCard() {
+  const syms = LC_DEF.map(x => x[0]).concat(LCH.mine);
+  const chip = s => `<button class="chip lcchip" aria-pressed="${LCH.s === s}" data-lcs="${esc(s)}">${esc(lcName(s))}${LCH.mine.includes(s) ? ` <i data-lcdel="${esc(s)}" title="remove">✕</i>` : ""}</button>`;
+  const rg = [["1d", "1D"], ["5d", "5D"], ["1mo", "1M"], ["6mo", "6M"], ["1y", "1Y"], ["5y", "5Y"]];
+  const stocks = ((D.fut && D.fut.items) || []).filter(x => x.t === "stk").map(x => x.s).sort();
+  return `<h2>📉 ${W("Live charts", "লাইভ চার্ট")}</h2><div class="card lccard" id="lccard">
+    <div class="chips lcchips">${syms.map(chip).join("")}</div>
+    <div class="lcadd"><input id="lcin" list="lclist" placeholder="${Ws("Add any NSE stock, e.g. RELIANCE", "যেকোনো NSE শেয়ার লিখুন, যেমন RELIANCE")}" autocomplete="off" autocapitalize="characters"><datalist id="lclist">${stocks.map(x => `<option value="${esc(x)}">`).join("")}</datalist><button class="chip" data-lcadd="1">＋ ${Ws("Add", "যোগ")}</button></div>
+    <div id="lcbody">${lcBody()}</div>
+    <div class="chips lcr">${rg.map(([k, l]) => `<button class="chip" aria-pressed="${LCH.r === k}" data-lcr="${k}">${l}</button>`).join("")}<a class="chip" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(lcTV(LCH.s))}" target="_blank" rel="noopener">TradingView ↗</a></div></div>`;
+}
+function lcBody() {
+  const d = LCH.data && LCH.data.s === LCH.s && LCH.data.r === LCH.r ? LCH.data : null;
+  const srcTxt = LCH.src === "live" ? `🔴 ${Ws("LIVE · refreshes every 30 s", "লাইভ · প্রতি ৩০ সেকেন্ডে রিফ্রেশ")}` : LCH.src === "server" ? `⏱ ${Ws("Server copy · updates every 5 min in market hours", "সার্ভার কপি · বাজার চলাকালীন প্রতি ৫ মিনিটে")}` : "";
+  return `${lcHead(d)}<div class="lcwrap">${d ? lcSvg(d) : `<div class="empty">${LCH.err || Ws("Loading chart…", "চার্ট লোড হচ্ছে…")}</div>`}<div class="lctip" id="lctip" hidden></div></div><div class="ev-t lcsrc">${srcTxt}${LCH.err && d ? " · " + LCH.err : ""} · ${Ws("Data: Yahoo Finance (NSE ~1 min delay)", "ডেটা: Yahoo Finance (NSE ~১ মিনিট দেরি)")}</div>`;
+}
+async function lcLoad() {
+  if (LCH.busy) return; LCH.busy = true;
+  const s = LCH.s, r = LCH.r;
+  try {
+    const res = await fetch(liveUrl() + "/chart?s=" + encodeURIComponent(s) + "&r=" + r, {cache: "no-store"});
+    const j2 = res.ok ? await res.json() : null;
+    if (j2 && j2.ok && Array.isArray(j2.rows)) { LCH.data = Object.assign(j2, {s, r}); LCH.src = "live"; LCH.err = null; }
+    else throw new Error(res.status === 404 && j2 && j2.err ? j2.err : "helper");
+  } catch (e) {
+    const sc = D.charts && D.charts.c && D.charts.c[s + "|" + r];
+    if (sc) { LCH.data = sc; LCH.src = "server"; LCH.err = null; }
+    else { LCH.data = null; LCH.src = null;
+      LCH.err = LCH.mine.includes(s) || !["1d", "6mo"].includes(r) ? Ws("This chart needs the updated live helper (Cloudflare) — see the note in the app's Data status tab. Nifty, gold, Nasdaq etc. work now in 1D and 6M.", "এই চার্টের জন্য লাইভ হেল্পার আপডেট দরকার। Nifty, gold, Nasdaq ইত্যাদি এখন 1D ও 6M-এ চলে।") : Ws("Chart not available right now.", "এখন চার্ট পাওয়া যাচ্ছে না।"); }
+  }
+  LCH.busy = false;
+  if (s === LCH.s && r === LCH.r) { const b = document.getElementById("lcbody"); if (b) { b.innerHTML = lcBody(); lcBind(); } }
+}
+function lcBind() {
+  const svg = document.getElementById("lcsvg"), d = LCH.data; if (!svg || !d) return;
+  const tip = document.getElementById("lctip"), hov = document.getElementById("lchov"), rows = d.rows;
+  const move = ev => { const r = svg.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * 640, i = Math.max(0, Math.min(rows.length - 1, Math.round((x - 8) / (640 - 80) * (rows.length - 1))));
+    const row = rows[i], vb = svg.viewBox.baseVal, ys = [...svg.querySelectorAll("text")].length; // position via the drawn path scale
+    const lo = Math.min(...rows.map(q => q[3] ?? q[4]), d.r === "1d" && d.prev ? d.prev : Infinity), hi = Math.max(...rows.map(q => q[2] ?? q[4]), d.r === "1d" && d.prev ? d.prev : -Infinity), pad = (hi - lo) * .06 || 1;
+    const X = 8 + i / (rows.length - 1) * (640 - 80), Y = 12 + (hi + pad - row[4]) / (hi - lo + 2 * pad) * (260 - 38);
+    hov.style.display = ""; document.getElementById("lchl").setAttribute("x1", X); document.getElementById("lchl").setAttribute("x2", X); document.getElementById("lchc").setAttribute("cx", X); document.getElementById("lchc").setAttribute("cy", Y);
+    const dt = new Date(row[0] * 1000).toLocaleString("en-IN", {day: "numeric", month: "short", hour: d.r === "1d" || d.r === "5d" || d.r === "1mo" ? "numeric" : undefined, minute: d.r === "1d" || d.r === "5d" || d.r === "1mo" ? "2-digit" : undefined, timeZone: "Asia/Kolkata"});
+    tip.hidden = false; tip.textContent = `${dt} · ${num(row[4], row[4] > 1000 ? 2 : 3)}`; tip.style.left = Math.min(Math.max(X / 640 * r.width - 60, 0), r.width - 150) + "px"; };
+  svg.addEventListener("pointermove", move); svg.addEventListener("pointerdown", move);
+  svg.addEventListener("pointerleave", () => { hov.style.display = "none"; tip.hidden = true; });
+}
+function lcStart() {
+  if (!document.getElementById("lccard")) { if (LCH.timer) { clearInterval(LCH.timer); LCH.timer = null; } return; }
+  if (!LCH.data || LCH.data.s !== LCH.s || LCH.data.r !== LCH.r) lcLoad(); else lcBind();
+  if (!LCH.timer) LCH.timer = setInterval(() => { if (!document.hidden && document.getElementById("lccard") && LCH.r === "1d") lcLoad(); else if (!document.getElementById("lccard")) { clearInterval(LCH.timer); LCH.timer = null; } }, 30000);
+}
 
 function futDetail(sym) {
   const x = ((D.fut && D.fut.items) || []).find(i => i.s === sym);
@@ -1548,6 +1635,7 @@ const V = {
     if (D.prices.length) h += `<div class="row2"><div><h2>🧭 ${W("Market mood", "বাজারের মেজাজ")}</h2><div class="card gauge"><svg viewBox="0 0 200 118"><defs><linearGradient id="gg"><stop offset="0" stop-color="#2dffa2"/><stop offset=".5" stop-color="#ffd23f"/><stop offset="1" stop-color="#ff4d6d"/></linearGradient></defs><path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="url(#gg)" stroke-width="14" stroke-linecap="round"/><g class="needle" id="needle" data-a="${ang}" style="transform:rotate(-80deg)"><line x1="100" y1="100" x2="100" y2="32" stroke="#e8f6ff" stroke-width="3.5" stroke-linecap="round"/><circle cx="100" cy="100" r="7" fill="#e8f6ff"/></g><text x="20" y="116" font-size="10" fill="#8593ab">RISK-OFF</text><text x="180" y="116" font-size="10" fill="#8593ab" text-anchor="end">RISK-ON</text></svg><div style="font-weight:800;color:${score > .3 ? "#ff4d6d" : score < -.3 ? "#2dffa2" : "#ffd23f"}">${mood}</div><div class="ev-t">Nifty ${arrow("nifty")} · VIX ${arrow("vix")} · ${Ws("Rupee", "রুপি")} ${pc("usdinr") > 0 ? "▼" : "▲"} · Gold ${arrow("gold")}</div></div></div>
       <div><h2>🔥 ${W("Heatmap", "হিটম্যাপ")}</h2><div class="card heat">${D.prices.map(p => { const c = p.pct || 0, a = Math.min(Math.abs(c) / 2, 1), col = c >= 0 ? "45,255,162" : "255,77,109";
         return `<a class="hc" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener" style="background:rgba(${col},${.08 + a * .32});border:1px solid rgba(${col},.4)"><b>${esc(p.name)}</b><span>${c > 0 ? "+" : ""}${c.toFixed(2)}%</span></a>`; }).join("")}</div></div></div>`;
+    h += liveChartsCard();
     h += `<h2>⏰ ${W("Coming up", "আসছে")}<button class="more" data-go="cal">${Ws("Calendar →", "ক্যালেন্ডার →")}</button></h2><div class="card tl">${up.filter(e => EVENTS[e.id].imp >= 2).slice(nx ? 1 : 0, 9).map(e => { const k = EVENTS[e.id];
       return `<div class="tli${k.imp === 3 ? " big" : ""}" data-go="cal"><span class="tm">${fmtT(e.ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(e.ts)} IST ${k.ctry} · <span class="cd">${until(e.ts) || ""}</span></span><b>${w(k.n)}</b></div>`; }).join("") || `<div class="empty">—</div>`}</div>`;
     h += `</div><div class="colB">`;
@@ -1704,7 +1792,7 @@ function render() {
   const ep = document.getElementById("ecoP"); if (ep) ep.onchange = e => { ECO.p = e.target.value; render(); };
   const ecm = document.getElementById("ecoCm"); if (ecm) ecm.onchange = e => { ECO.cm = e.target.value; render(); };
   const tp = document.getElementById("trdP"); if (tp) tp.onchange = e => { TRD.per = e.target.value; render(); };
-  lqStart();
+  lqStart(); lcStart();
   const mp = document.getElementById("metP"); if (mp) mp.onchange = e => { MET.per = e.target.value; render(); };
   const esp = document.getElementById("ecoSpan"); if (esp) esp.onchange = e => { ECO.span = e.target.value; render(); };
   const fq = document.getElementById("fq");
@@ -1781,6 +1869,13 @@ document.addEventListener("click", e => {
   if (t.dataset.ecoV) { ECO.view = t.dataset.ecoV; render(); return; }
   if (t.dataset.ecoSel) { const k = t.dataset.ecoSel; ECO.sel = ECO.sel.includes(k) ? ECO.sel.filter(x => x !== k) : [...ECO.sel, k]; if (!ECO.sel.length) ECO.sel = [k]; render(); return; }
   if (t.dataset.futre) { reloadFut(true); return; }
+  if (t.dataset.lcs || e.target.dataset.lcdel) {
+    const del = e.target.dataset.lcdel;
+    if (del) { LCH.mine = LCH.mine.filter(x => x !== del); lcSave(); if (LCH.s === del) LCH.s = "^NSEI"; LCH.data = null; render(); return; }
+    LCH.s = t.dataset.lcs; LCH.data = null; render(); return; }
+  if (t.dataset.lcr) { LCH.r = t.dataset.lcr; LCH.data = null; render(); return; }
+  if (t.dataset.lcadd) { const v = (document.getElementById("lcin").value || "").trim().toUpperCase().replace(/[^A-Z0-9&_-]/g, ""); if (!v) return;
+    const s = v + ".NS"; if (!LCH.mine.includes(s)) { LCH.mine.push(s); lcSave(); } LCH.s = s; LCH.data = null; render(); return; }
   if (t.dataset.ftbl) { FS.tbl = t.dataset.ftbl === "1"; render(); return; }
   if (t.dataset.fliq) { FS.liq = !FS.liq; render(); return; }
   if (t.dataset.fsort) { const k = t.dataset.fsort; if (FS.sort === k) FS.dir *= -1; else { FS.sort = k; FS.dir = k === "s" ? 1 : 1; } render(); return; }
