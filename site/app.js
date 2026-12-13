@@ -201,89 +201,154 @@ function lqStart() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && document.getElementById("lq")) lqTick(); });
 
 
-/* ---------- Live charts (Today tab): Nifty, Bank Nifty, Sensex, gold, Nasdaq, DXY, US 10Y + any NSE stock you add ---------- */
+/* ---------- Live Chart tab: line or candles for Nifty, Bank Nifty, Sensex, gold, silver, crude, Nasdaq, DXY, US 10Y + any NSE stock, and a 2-chart compare ---------- */
 const LC_DEF = [["^NSEI", "Nifty 50", "NSE:NIFTY"], ["^NSEBANK", "Bank Nifty", "NSE:BANKNIFTY"], ["^BSESN", "Sensex", "BSE:SENSEX"], ["GC=F", "Gold", "COMEX:GC1!"], ["SI=F", "Silver", "COMEX:SI1!"],
   ["CL=F", "Crude oil", "NYMEX:CL1!"], ["^IXIC", "Nasdaq", "NASDAQ:IXIC"], ["DX-Y.NYB", "Dollar index (DXY)", "TVC:DXY"], ["^TNX", "US 10Y yield", "TVC:US10Y"]];
-const LCH = {s: "^NSEI", r: "1d", data: null, src: null, err: null, timer: null, busy: false, hover: null,
-  mine: (() => { try { return JSON.parse(localStorage.getItem("ml-chart-syms") || "[]"); } catch (e) { return []; } })()};
-const lcSave = () => { try { localStorage.setItem("ml-chart-syms", JSON.stringify(LCH.mine)); } catch (e) {} };
+const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const LCH = {s: "^NSEI", r: "1d", type: lsGet("ml-chart-type", "line"), data: null, src: null, err: null, timer: null, busy: false, mine: lsGet("ml-chart-syms", [])};
+const CMP = {a: "^NSEI", b: "GC=F", r: "1y", da: null, db: null, err: null, busy: false};
+const lcSave = () => lsSet("ml-chart-syms", LCH.mine);
 const lcName = s => (LC_DEF.find(x => x[0] === s) || [])[1] || s.replace(/\.NS$/, "");
 const lcTV = s => (LC_DEF.find(x => x[0] === s) || [])[2] || "NSE:" + tvSym(s.replace(/\.NS$/, ""));
-function lcSvg(d) {
+const LC_NEED = () => Ws("Live charts need the updated live helper on Cloudflare (paste the new helper code once). Meanwhile tap TradingView ↗ to see this chart live.", "লাইভ চার্টের জন্য Cloudflare-এর লাইভ হেল্পার আপডেট দরকার (নতুন কোড একবার পেস্ট করুন)। ততক্ষণ TradingView ↗ চেপে লাইভ চার্ট দেখুন।");
+async function lcFetch(s, r) {
+  const res = await fetch(liveUrl() + "/chart?s=" + encodeURIComponent(s) + "&r=" + r, {cache: "no-store"});
+  const j2 = res.ok || res.status === 404 ? await res.json().catch(() => null) : null;
+  if (j2 && j2.ok && Array.isArray(j2.rows)) return Object.assign(j2, {s, r});
+  throw new Error(j2 && j2.err && !j2.app ? j2.err : "helper");
+}
+const lcDec = v => Math.abs(v) >= 1000 ? 2 : Math.abs(v) >= 50 ? 2 : 3;
+const lcLab = (r, t, tz) => { const dt = new Date(t * 1000); return r === "1d" || r === "5d" ? dt.toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"}) : dt.toLocaleDateString("en-IN", {day: "numeric", month: "short", year: r === "5y" || r === "1y" ? "2-digit" : undefined, timeZone: tz || "Asia/Kolkata"}); };
+const LG = {W: 640, H: 340, pl: 8, pr: 76, pt: 12, pb: 28};
+function lcSvg(d, type) {
   const rows = (d && d.rows) || []; if (rows.length < 2) return `<div class="empty">${Ws("No chart data for this range yet.", "এই সময়ের চার্ট ডেটা এখনও নেই।")}</div>`;
-  const W0 = 640, H0 = 260, pl = 8, pr = 72, pt = 12, pb = 26, c = rows.map(r => r[4]), lo0 = Math.min(...rows.map(r => r[3] ?? r[4]), d.r === "1d" && d.prev ? d.prev : Infinity), hi0 = Math.max(...rows.map(r => r[2] ?? r[4]), d.r === "1d" && d.prev ? d.prev : -Infinity);
-  const pad = (hi0 - lo0) * .06 || 1, lo = lo0 - pad, hi = hi0 + pad, X = i => pl + i / (rows.length - 1) * (W0 - pl - pr), Y = v => pt + (hi - v) / (hi - lo) * (H0 - pt - pb);
-  const base = d.r === "1d" && d.prev ? d.prev : c[0], upc = c[c.length - 1] >= base, col = upc ? "#2dffa2" : "#ff4d6d";
-  const line = rows.map((r, i) => (i ? "L" : "M") + X(i).toFixed(1) + "," + Y(r[4]).toFixed(1)).join("");
-  const dec = hi > 1000 ? 0 : hi > 50 ? 1 : 2, tz = d.tz || "Asia/Kolkata";
-  const ticks = [0, .25, .5, .75, 1].map(f => lo + (hi - lo) * f);
-  const lab = i => { const dt = new Date(rows[i][0] * 1000); return d.r === "1d" || d.r === "5d" ? dt.toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"}) : dt.toLocaleDateString("en-IN", {day: "numeric", month: "short", year: d.r === "5y" ? "2-digit" : undefined, timeZone: tz}); };
-  const xs = [0, Math.floor(rows.length / 3), Math.floor(rows.length * 2 / 3), rows.length - 1];
-  return `<svg viewBox="0 0 ${W0} ${H0}" class="lcsvg" id="lcsvg" preserveAspectRatio="none" role="img" aria-label="${esc(lcName(d.s))} chart"><defs><linearGradient id="lcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".35"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
+  const {W: W0, H: H0, pl, pr, pt, pb} = LG, c = rows.map(r => r[4]), pc = d.r === "1d" && d.prev ? d.prev : null;
+  const lo0 = Math.min(...rows.map(r => r[3] ?? r[4]), pc ?? Infinity), hi0 = Math.max(...rows.map(r => r[2] ?? r[4]), pc ?? -Infinity);
+  const pad = (hi0 - lo0) * .06 || 1, lo = lo0 - pad, hi = hi0 + pad, X = i => pl + (i + .5) / rows.length * (W0 - pl - pr), Y = v => pt + (hi - v) / (hi - lo) * (H0 - pt - pb);
+  const base = pc ?? c[0], col = c[c.length - 1] >= base ? "#2dffa2" : "#ff4d6d", dec = hi > 1000 ? 0 : hi > 50 ? 1 : 2;
+  let plot;
+  if (type === "candle") {
+    const bw = Math.max(1.2, (W0 - pl - pr) / rows.length * .66);
+    plot = rows.map((r, i) => { const o = r[1] ?? r[4], cl = r[4], h = r[2] ?? Math.max(o, cl), l = r[3] ?? Math.min(o, cl), up = cl >= o, k = up ? "#2dffa2" : "#ff4d6d", x = X(i);
+      return `<line x1="${x}" x2="${x}" y1="${Y(h)}" y2="${Y(l)}" stroke="${k}" stroke-width="1"/><rect x="${x - bw / 2}" y="${Y(Math.max(o, cl))}" width="${bw}" height="${Math.max(1, Math.abs(Y(o) - Y(cl)))}" fill="${up ? k : k}" fill-opacity="${up ? .85 : 1}"/>`; }).join("");
+  } else {
+    const line = rows.map((r, i) => (i ? "L" : "M") + X(i).toFixed(1) + "," + Y(r[4]).toFixed(1)).join("");
+    plot = `<defs><linearGradient id="lcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".35"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><path d="${line}L${X(rows.length - 1)},${H0 - pb}L${X(0)},${H0 - pb}Z" fill="url(#lcg)"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2"/>
+      <circle cx="${X(rows.length - 1)}" cy="${Y(c[c.length - 1])}" r="4" fill="${col}"><animate attributeName="r" values="3;7;3" dur="1.6s" repeatCount="indefinite"/></circle>`;
+  }
+  const ticks = [0, .25, .5, .75, 1].map(f => lo + (hi - lo) * f), xs = [0, Math.floor(rows.length / 3), Math.floor(rows.length * 2 / 3), rows.length - 1];
+  return `<svg viewBox="0 0 ${W0} ${H0}" class="lcsvg" id="lcsvg" role="img" aria-label="${esc(lcName(d.s))} chart" data-lo="${lo}" data-hi="${hi}">
     ${ticks.map(v => `<line x1="${pl}" x2="${W0 - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(133,147,171,.15)"/><text x="${W0 - pr + 6}" y="${Y(v) + 4}" font-size="12.5" fill="#8593ab">${num(v, dec)}</text>`).join("")}
-    ${d.r === "1d" && d.prev ? `<line x1="${pl}" x2="${W0 - pr}" y1="${Y(d.prev)}" y2="${Y(d.prev)}" stroke="#8593ab" stroke-dasharray="4 4"/><text x="${pl + 4}" y="${Y(d.prev) - 4}" font-size="10" fill="#8593ab">${Ws("prev close", "আগের ক্লোজ")}</text>` : ""}
-    <path d="${line}L${X(rows.length - 1)},${H0 - pb}L${X(0)},${H0 - pb}Z" fill="url(#lcg)"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>
-    <circle cx="${X(rows.length - 1)}" cy="${Y(c[c.length - 1])}" r="4" fill="${col}"><animate attributeName="r" values="3;7;3" dur="1.6s" repeatCount="indefinite"/></circle>
-    ${xs.map((i, k) => `<text x="${Math.min(Math.max(X(i), 30), W0 - pr - 30)}" y="${H0 - 8}" font-size="11" fill="#8593ab" text-anchor="middle">${lab(i)}</text>`).join("")}
-    <g id="lchov" style="display:none"><line id="lchl" y1="${pt}" y2="${H0 - pb}" stroke="#e8f6ff" stroke-opacity=".5"/><circle id="lchc" r="4.5" fill="#e8f6ff"/></g>
-    <rect x="${pl}" y="${pt}" width="${W0 - pl - pr}" height="${H0 - pt - pb}" fill="transparent" id="lchit"/></svg>`;
+    ${pc ? `<line x1="${pl}" x2="${W0 - pr}" y1="${Y(pc)}" y2="${Y(pc)}" stroke="#8593ab" stroke-dasharray="4 4"/><text x="${pl + 4}" y="${Y(pc) - 4}" font-size="11" fill="#8593ab">${Ws("prev close", "আগের ক্লোজ")}</text>` : ""}
+    ${plot}${xs.map(i => `<text x="${Math.min(Math.max(X(i), 30), W0 - pr - 30)}" y="${H0 - 8}" font-size="12" fill="#8593ab" text-anchor="middle">${lcLab(d.r, rows[i][0], d.tz)}</text>`).join("")}
+    <g id="lchov" style="display:none"><line id="lchl" y1="${pt}" y2="${H0 - pb}" stroke="#e8f6ff" stroke-opacity=".5"/><circle id="lchc" r="4.5" fill="#e8f6ff"/></g></svg>`;
 }
 function lcHead(d) {
   if (!d || !d.rows || !d.rows.length) return "";
-  const last = d.rows[d.rows.length - 1][4], base = d.r === "1d" && d.prev ? d.prev : d.rows[0][4], ch = last - base, pc = ch / base * 100, dec = last > 1000 ? 2 : last > 50 ? 2 : 3;
+  const last = d.rows[d.rows.length - 1][4], base = d.r === "1d" && d.prev ? d.prev : d.rows[0][4], ch = last - base, pc = ch / base * 100, dec = lcDec(last);
   const t = new Date(d.rows[d.rows.length - 1][0] * 1000).toLocaleString("en-IN", {day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"});
-  return `<div class="lchead"><div><div class="lcn">${esc(lcName(d.s))}</div><div class="ev-t">${esc(d.name || "")}${d.cur ? " · " + esc(d.cur) : ""}</div></div><div class="lcp"><b id="lcpx">${num(last, dec)}</b><span class="${ch >= 0 ? "up" : "dn"}">${ch >= 0 ? "▲" : "▼"} ${num(Math.abs(ch), dec)} (${num(Math.abs(pc), 2)}%)</span><small class="ev-t" id="lctm">${t} IST · ${d.r === "1d" ? Ws("vs prev close", "আগের ক্লোজের তুলনায়") : Ws("over range", "পুরো সময়ে")}</small></div></div>`;
+  return `<div class="lchead"><div><div class="lcn">${esc(lcName(d.s))}</div><div class="ev-t">${esc(d.name || "")}${d.cur ? " · " + esc(d.cur) : ""}</div></div><div class="lcp"><b>${num(last, dec)}</b><span class="${ch >= 0 ? "up" : "dn"}">${ch >= 0 ? "▲" : "▼"} ${num(Math.abs(ch), dec)} (${num(Math.abs(pc), 2)}%)</span><small class="ev-t">${t} IST · ${d.r === "1d" ? Ws("vs prev close", "আগের ক্লোজের তুলনায়") : Ws("over range", "পুরো সময়ে")}</small></div></div>`;
 }
-function liveChartsCard() {
-  const syms = LC_DEF.map(x => x[0]).concat(LCH.mine);
+const lcSyms = () => LC_DEF.map(x => x[0]).concat(LCH.mine);
+function lcBody() {
+  const d = LCH.data && LCH.data.s === LCH.s && LCH.data.r === LCH.r ? LCH.data : null;
+  const srcTxt = LCH.src === "live" ? `🔴 ${Ws("LIVE · refreshes every 30 s", "লাইভ · প্রতি ৩০ সেকেন্ডে রিফ্রেশ")} · ` : "";
+  return `${lcHead(d)}<div class="lcwrap">${d ? lcSvg(d, LCH.type) : `<div class="empty">${LCH.err || Ws("Loading chart…", "চার্ট লোড হচ্ছে…")}</div>`}<div class="lctip" id="lctip" hidden></div></div><div class="ev-t lcsrc">${srcTxt}${Ws("Data: Yahoo Finance (NSE ~1 min delay)", "ডেটা: Yahoo Finance (NSE ~১ মিনিট দেরি)")}</div>`;
+}
+function chartView() {
   const chip = s => `<button class="chip lcchip" aria-pressed="${LCH.s === s}" data-lcs="${esc(s)}">${esc(lcName(s))}${LCH.mine.includes(s) ? ` <i data-lcdel="${esc(s)}" title="remove">✕</i>` : ""}</button>`;
   const rg = [["1d", "1D"], ["5d", "5D"], ["1mo", "1M"], ["6mo", "6M"], ["1y", "1Y"], ["5y", "5Y"]];
   const stocks = ((D.fut && D.fut.items) || []).filter(x => x.t === "stk").map(x => x.s).sort();
-  return `<h2>📉 ${W("Live charts", "লাইভ চার্ট")}</h2><div class="card lccard" id="lccard">
-    <div class="chips lcchips">${syms.map(chip).join("")}</div>
+  const opt = sel => lcSyms().map(s => `<option value="${esc(s)}" ${s === sel ? "selected" : ""}>${esc(lcName(s))}</option>`).join("");
+  return `<h2>📉 ${W("Live Chart", "লাইভ চার্ট")}</h2><div class="card lccard" id="lccard">
+    <div class="chips lcchips">${lcSyms().map(chip).join("")}</div>
     <div class="lcadd"><input id="lcin" list="lclist" placeholder="${Ws("Add any NSE stock, e.g. RELIANCE", "যেকোনো NSE শেয়ার লিখুন, যেমন RELIANCE")}" autocomplete="off" autocapitalize="characters"><datalist id="lclist">${stocks.map(x => `<option value="${esc(x)}">`).join("")}</datalist><button class="chip" data-lcadd="1">＋ ${Ws("Add", "যোগ")}</button></div>
+    <div class="chips lcr"><span class="lcseg">${[["line", "📈 " + Ws("Line", "লাইন")], ["candle", "🕯 " + Ws("Candles", "ক্যান্ডেল")]].map(([k, l]) => `<button class="chip" aria-pressed="${LCH.type === k}" data-lct="${k}">${l}</button>`).join("")}</span></div>
     <div id="lcbody">${lcBody()}</div>
-    <div class="chips lcr">${rg.map(([k, l]) => `<button class="chip" aria-pressed="${LCH.r === k}" data-lcr="${k}">${l}</button>`).join("")}<a class="chip" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(lcTV(LCH.s))}" target="_blank" rel="noopener">TradingView ↗</a></div></div>`;
+    <div class="chips lcr">${rg.map(([k, l]) => `<button class="chip" aria-pressed="${LCH.r === k}" data-lcr="${k}">${l}</button>`).join("")}<a class="chip" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(lcTV(LCH.s))}" target="_blank" rel="noopener">TradingView ↗</a></div></div>
+  <h2>⚖️ ${W("Compare two charts", "দুটি চার্ট তুলনা")}</h2><div class="card lccard" id="cmpcard">
+    <div class="cmpsel"><label><span class="cmpdot a"></span><select id="cmpA">${opt(CMP.a)}</select></label><span class="ev-t">vs</span><label><span class="cmpdot b"></span><select id="cmpB">${opt(CMP.b)}</select></label></div>
+    <div class="chips lcr">${[["1mo", "1M"], ["6mo", "6M"], ["1y", "1Y"], ["5y", "5Y"]].map(([k, l]) => `<button class="chip" aria-pressed="${CMP.r === k}" data-cmpr="${k}">${l}</button>`).join("")}</div>
+    <div id="cmpbody">${cmpBody()}</div></div>`;
 }
-function lcBody() {
-  const d = LCH.data && LCH.data.s === LCH.s && LCH.data.r === LCH.r ? LCH.data : null;
-  const srcTxt = LCH.src === "live" ? `🔴 ${Ws("LIVE · refreshes every 30 s", "লাইভ · প্রতি ৩০ সেকেন্ডে রিফ্রেশ")}` : LCH.src === "server" ? `⏱ ${Ws("Server copy · updates every 5 min in market hours", "সার্ভার কপি · বাজার চলাকালীন প্রতি ৫ মিনিটে")}` : "";
-  return `${lcHead(d)}<div class="lcwrap">${d ? lcSvg(d) : `<div class="empty">${LCH.err || Ws("Loading chart…", "চার্ট লোড হচ্ছে…")}</div>`}<div class="lctip" id="lctip" hidden></div></div><div class="ev-t lcsrc">${srcTxt}${LCH.err && d ? " · " + LCH.err : ""} · ${Ws("Data: Yahoo Finance (NSE ~1 min delay)", "ডেটা: Yahoo Finance (NSE ~১ মিনিট দেরি)")}</div>`;
+/* ---- compare: both rebased to 0% at the start of the range ---- */
+function cmpStats(a, b) {
+  const da = new Map(a.rows.map(r => [new Date(r[0] * 1000).toISOString().slice(0, 10), r[4]])), db = new Map(b.rows.map(r => [new Date(r[0] * 1000).toISOString().slice(0, 10), r[4]]));
+  const days = [...da.keys()].filter(k => db.has(k)).sort(), ra = [], rb = [];
+  for (let i = 1; i < days.length; i++) { ra.push(da.get(days[i]) / da.get(days[i - 1]) - 1); rb.push(db.get(days[i]) / db.get(days[i - 1]) - 1); }
+  if (ra.length < 8) return null;
+  const m = v => v.reduce((s, x) => s + x, 0) / v.length, ma = m(ra), mb = m(rb);
+  let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < ra.length; i++) { sab += (ra[i] - ma) * (rb[i] - mb); saa += (ra[i] - ma) ** 2; sbb += (rb[i] - mb) ** 2; }
+  return {corr: sab / Math.sqrt(saa * sbb), n: ra.length};
+}
+function cmpBody() {
+  const a = CMP.da && CMP.da.s === CMP.a && CMP.da.r === CMP.r ? CMP.da : null, b = CMP.db && CMP.db.s === CMP.b && CMP.db.r === CMP.r ? CMP.db : null;
+  if (!a || !b) return `<div class="empty">${CMP.err || Ws("Loading both charts…", "দুটি চার্ট লোড হচ্ছে…")}</div>`;
+  const {W: W0, H: H0, pl, pr, pt, pb} = LG, pa = a.rows.map(r => [r[0], (r[4] / a.rows[0][4] - 1) * 100]), pbv = b.rows.map(r => [r[0], (r[4] / b.rows[0][4] - 1) * 100]);
+  const t0 = Math.min(pa[0][0], pbv[0][0]), t1 = Math.max(pa[pa.length - 1][0], pbv[pbv.length - 1][0]), all = pa.concat(pbv).map(x => x[1]);
+  const lo0 = Math.min(0, ...all), hi0 = Math.max(0, ...all), pad = (hi0 - lo0) * .08 || 1, lo = lo0 - pad, hi = hi0 + pad;
+  const X = t => pl + (t - t0) / (t1 - t0 || 1) * (W0 - pl - pr), Y = v => pt + (hi - v) / (hi - lo) * (H0 - pt - pb);
+  const path = p => p.map((q, i) => (i ? "L" : "M") + X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1)).join("");
+  const ticks = [0, .25, .5, .75, 1].map(f => lo + (hi - lo) * f), fa = pa[pa.length - 1][1], fb = pbv[pbv.length - 1][1], st = cmpStats(a, b);
+  const xs = [t0, t0 + (t1 - t0) / 3, t0 + (t1 - t0) * 2 / 3, t1];
+  const svg = `<svg viewBox="0 0 ${W0} ${H0}" class="lcsvg" id="cmpsvg" role="img" aria-label="compare chart">
+    ${ticks.map(v => `<line x1="${pl}" x2="${W0 - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(133,147,171,.15)"/><text x="${W0 - pr + 6}" y="${Y(v) + 4}" font-size="12.5" fill="#8593ab">${v > 0 ? "+" : ""}${num(v, 1)}%</text>`).join("")}
+    <line x1="${pl}" x2="${W0 - pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="#8593ab" stroke-dasharray="4 4"/>
+    <path d="${path(pa)}" fill="none" stroke="#00f0ff" stroke-width="2.2"/><path d="${path(pbv)}" fill="none" stroke="#ffb020" stroke-width="2.2"/>
+    ${xs.map(t => `<text x="${Math.min(Math.max(X(t), 30), W0 - pr - 30)}" y="${H0 - 8}" font-size="12" fill="#8593ab" text-anchor="middle">${lcLab(CMP.r, t)}</text>`).join("")}
+    <g id="cmphov" style="display:none"><line id="cmphl" y1="${pt}" y2="${H0 - pb}" stroke="#e8f6ff" stroke-opacity=".5"/></g></svg>`;
+  const lead = fa === fb ? "" : W(`<b>${esc(lcName(fa > fb ? a.s : b.s))}</b> did better by <b>${num(Math.abs(fa - fb), 1)} points</b> over this period.`, `এই সময়ে <b>${esc(lcName(fa > fb ? a.s : b.s))}</b> <b>${num(Math.abs(fa - fb), 1)} পয়েন্ট</b> বেশি ভালো করেছে।`);
+  const cw = st ? (st.corr > .6 ? Ws("move strongly together", "খুব একসাথে চলে") : st.corr > .25 ? Ws("tend to move together", "মোটামুটি একসাথে চলে") : st.corr > -.25 ? Ws("move mostly independently", "প্রায় আলাদা চলে") : st.corr > -.6 ? Ws("tend to move opposite", "উল্টো দিকে চলার প্রবণতা") : Ws("move strongly opposite", "খুব উল্টো চলে")) : "";
+  return `<div class="cmpleg"><span><i class="cmpdot a"></i>${esc(lcName(a.s))} <b class="${fa >= 0 ? "up" : "dn"}">${fa >= 0 ? "+" : ""}${num(fa, 2)}%</b></span><span><i class="cmpdot b"></i>${esc(lcName(b.s))} <b class="${fb >= 0 ? "up" : "dn"}">${fb >= 0 ? "+" : ""}${num(fb, 2)}%</b></span></div>
+    <div class="lcwrap">${svg}<div class="lctip" id="cmptip" hidden></div></div>
+    <p class="ev-t">${lead}${st ? " " + W(`Correlation of daily moves: <b>${num(st.corr, 2)}</b> — they ${cw} (${st.n} common days).`, `দৈনিক ওঠানামার Correlation: <b>${num(st.corr, 2)}</b> — এরা ${cw} (${st.n}টি একই দিন)।`) : ""} ${Ws("Both lines start at 0% so different prices can be compared.", "দুটি লাইনই ০% থেকে শুরু, তাই আলাদা দামের জিনিসও তুলনা করা যায়।")}</p>`;
+}
+async function cmpLoad() {
+  if (CMP.busy) return; CMP.busy = true;
+  const a = CMP.a, b = CMP.b, r = CMP.r;
+  try { const [x, y] = await Promise.all([lcFetch(a, r), lcFetch(b, r)]); CMP.da = x; CMP.db = y; CMP.err = null; }
+  catch (e) { CMP.da = CMP.db = null; CMP.err = e.message === "helper" ? LC_NEED() : Ws("Chart not available right now: ", "এখন চার্ট পাওয়া যাচ্ছে না: ") + esc(e.message); }
+  CMP.busy = false;
+  if (a === CMP.a && b === CMP.b && r === CMP.r) { const el = document.getElementById("cmpbody"); if (el) { el.innerHTML = cmpBody(); cmpBind(); } }
+}
+function cmpBind() {
+  const svg = document.getElementById("cmpsvg"), a = CMP.da, b = CMP.db; if (!svg || !a || !b) return;
+  const tip = document.getElementById("cmptip"), hov = document.getElementById("cmphov"), t0 = Math.min(a.rows[0][0], b.rows[0][0]), t1 = Math.max(a.rows[a.rows.length - 1][0], b.rows[b.rows.length - 1][0]);
+  const near = (rows, t) => rows.reduce((p, q) => Math.abs(q[0] - t) < Math.abs(p[0] - t) ? q : p, rows[0]);
+  const move = ev => { const r = svg.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * LG.W, t = t0 + (x - LG.pl) / (LG.W - LG.pl - LG.pr) * (t1 - t0);
+    const qa = near(a.rows, t), qb = near(b.rows, t), va = (qa[4] / a.rows[0][4] - 1) * 100, vb = (qb[4] / b.rows[0][4] - 1) * 100;
+    hov.style.display = ""; const l = document.getElementById("cmphl"); l.setAttribute("x1", x); l.setAttribute("x2", x);
+    tip.hidden = false; tip.textContent = `${lcLab(CMP.r, t)} · ${lcName(a.s)} ${va >= 0 ? "+" : ""}${va.toFixed(1)}% · ${lcName(b.s)} ${vb >= 0 ? "+" : ""}${vb.toFixed(1)}%`;
+    tip.style.left = Math.min(Math.max(x / LG.W * r.width - 90, 0), r.width - 230) + "px"; };
+  svg.addEventListener("pointermove", move); svg.addEventListener("pointerdown", move); svg.addEventListener("pointerleave", () => { hov.style.display = "none"; tip.hidden = true; });
 }
 async function lcLoad() {
   if (LCH.busy) return; LCH.busy = true;
   const s = LCH.s, r = LCH.r;
-  try {
-    const res = await fetch(liveUrl() + "/chart?s=" + encodeURIComponent(s) + "&r=" + r, {cache: "no-store"});
-    const j2 = res.ok ? await res.json() : null;
-    if (j2 && j2.ok && Array.isArray(j2.rows)) { LCH.data = Object.assign(j2, {s, r}); LCH.src = "live"; LCH.err = null; }
-    else throw new Error(res.status === 404 && j2 && j2.err ? j2.err : "helper");
-  } catch (e) {
-    const sc = D.charts && D.charts.c && D.charts.c[s + "|" + r];
-    if (sc) { LCH.data = sc; LCH.src = "server"; LCH.err = null; }
-    else { LCH.data = null; LCH.src = null;
-      LCH.err = Ws("Live charts need the updated live helper on Cloudflare (paste the new helper code once). Meanwhile tap TradingView ↗ below to see this chart live.", "লাইভ চার্টের জন্য Cloudflare-এর লাইভ হেল্পার আপডেট দরকার (নতুন কোড একবার পেস্ট করুন)। ততক্ষণ নিচের TradingView ↗ চেপে লাইভ চার্ট দেখুন।"); }
-  }
+  try { LCH.data = await lcFetch(s, r); LCH.src = "live"; LCH.err = null; }
+  catch (e) { LCH.data = null; LCH.src = null; LCH.err = e.message === "helper" ? LC_NEED() : Ws("Chart not available right now: ", "এখন চার্ট পাওয়া যাচ্ছে না: ") + esc(e.message); }
   LCH.busy = false;
   if (s === LCH.s && r === LCH.r) { const b = document.getElementById("lcbody"); if (b) { b.innerHTML = lcBody(); lcBind(); } }
 }
 function lcBind() {
   const svg = document.getElementById("lcsvg"), d = LCH.data; if (!svg || !d) return;
-  const tip = document.getElementById("lctip"), hov = document.getElementById("lchov"), rows = d.rows;
-  const move = ev => { const r = svg.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * 640, i = Math.max(0, Math.min(rows.length - 1, Math.round((x - 8) / (640 - 80) * (rows.length - 1))));
-    const row = rows[i], vb = svg.viewBox.baseVal, ys = [...svg.querySelectorAll("text")].length; // position via the drawn path scale
-    const lo = Math.min(...rows.map(q => q[3] ?? q[4]), d.r === "1d" && d.prev ? d.prev : Infinity), hi = Math.max(...rows.map(q => q[2] ?? q[4]), d.r === "1d" && d.prev ? d.prev : -Infinity), pad = (hi - lo) * .06 || 1;
-    const X = 8 + i / (rows.length - 1) * (640 - 80), Y = 12 + (hi + pad - row[4]) / (hi - lo + 2 * pad) * (260 - 38);
-    hov.style.display = ""; document.getElementById("lchl").setAttribute("x1", X); document.getElementById("lchl").setAttribute("x2", X); document.getElementById("lchc").setAttribute("cx", X); document.getElementById("lchc").setAttribute("cy", Y);
-    const dt = new Date(row[0] * 1000).toLocaleString("en-IN", {day: "numeric", month: "short", hour: d.r === "1d" || d.r === "5d" || d.r === "1mo" ? "numeric" : undefined, minute: d.r === "1d" || d.r === "5d" || d.r === "1mo" ? "2-digit" : undefined, timeZone: "Asia/Kolkata"});
-    tip.hidden = false; tip.textContent = `${dt} · ${num(row[4], row[4] > 1000 ? 2 : 3)}`; tip.style.left = Math.min(Math.max(X / 640 * r.width - 60, 0), r.width - 150) + "px"; };
-  svg.addEventListener("pointermove", move); svg.addEventListener("pointerdown", move);
-  svg.addEventListener("pointerleave", () => { hov.style.display = "none"; tip.hidden = true; });
+  const tip = document.getElementById("lctip"), hov = document.getElementById("lchov"), rows = d.rows, lo = +svg.dataset.lo, hi = +svg.dataset.hi, {W: W0, H: H0, pl, pr, pt, pb} = LG;
+  const move = ev => { const r = svg.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * W0, i = Math.max(0, Math.min(rows.length - 1, Math.floor((x - pl) / (W0 - pl - pr) * rows.length)));
+    const row = rows[i], X = pl + (i + .5) / rows.length * (W0 - pl - pr), Y = pt + (hi - row[4]) / (hi - lo) * (H0 - pt - pb);
+    hov.style.display = ""; const l = document.getElementById("lchl"), c = document.getElementById("lchc"); l.setAttribute("x1", X); l.setAttribute("x2", X); c.setAttribute("cx", X); c.setAttribute("cy", Y);
+    const intr = ["1d", "5d", "1mo"].includes(d.r), dt = new Date(row[0] * 1000).toLocaleString("en-IN", {day: "numeric", month: "short", year: intr ? undefined : "2-digit", hour: intr ? "numeric" : undefined, minute: intr ? "2-digit" : undefined, timeZone: "Asia/Kolkata"}), dc = lcDec(row[4]);
+    tip.hidden = false; tip.textContent = LCH.type === "candle" && row[1] != null ? `${dt} · O ${num(row[1], dc)} H ${num(row[2], dc)} L ${num(row[3], dc)} C ${num(row[4], dc)}` : `${dt} · ${num(row[4], dc)}`;
+    tip.style.left = Math.min(Math.max(X / W0 * r.width - 70, 0), r.width - (LCH.type === "candle" ? 260 : 150)) + "px"; };
+  svg.addEventListener("pointermove", move); svg.addEventListener("pointerdown", move); svg.addEventListener("pointerleave", () => { hov.style.display = "none"; tip.hidden = true; });
 }
 function lcStart() {
   if (!document.getElementById("lccard")) { if (LCH.timer) { clearInterval(LCH.timer); LCH.timer = null; } return; }
   if (!LCH.data || LCH.data.s !== LCH.s || LCH.data.r !== LCH.r) lcLoad(); else lcBind();
-  if (!LCH.timer) LCH.timer = setInterval(() => { if (!document.hidden && document.getElementById("lccard") && LCH.r === "1d") lcLoad(); else if (!document.getElementById("lccard")) { clearInterval(LCH.timer); LCH.timer = null; } }, 30000);
+  if (document.getElementById("cmpcard")) { if (!CMP.da || !CMP.db || CMP.da.s !== CMP.a || CMP.db.s !== CMP.b || CMP.da.r !== CMP.r) cmpLoad(); else cmpBind(); }
+  const sa = document.getElementById("cmpA"), sb = document.getElementById("cmpB");
+  if (sa) sa.onchange = e => { CMP.a = e.target.value; render(); };
+  if (sb) sb.onchange = e => { CMP.b = e.target.value; render(); };
+  if (!LCH.timer) LCH.timer = setInterval(() => { if (!document.getElementById("lccard")) { clearInterval(LCH.timer); LCH.timer = null; return; } if (!document.hidden && LCH.r === "1d") lcLoad(); }, 30000);
 }
 
 function futDetail(sym) {
@@ -1635,7 +1700,6 @@ const V = {
     if (D.prices.length) h += `<div class="row2"><div><h2>🧭 ${W("Market mood", "বাজারের মেজাজ")}</h2><div class="card gauge"><svg viewBox="0 0 200 118"><defs><linearGradient id="gg"><stop offset="0" stop-color="#2dffa2"/><stop offset=".5" stop-color="#ffd23f"/><stop offset="1" stop-color="#ff4d6d"/></linearGradient></defs><path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="url(#gg)" stroke-width="14" stroke-linecap="round"/><g class="needle" id="needle" data-a="${ang}" style="transform:rotate(-80deg)"><line x1="100" y1="100" x2="100" y2="32" stroke="#e8f6ff" stroke-width="3.5" stroke-linecap="round"/><circle cx="100" cy="100" r="7" fill="#e8f6ff"/></g><text x="20" y="116" font-size="10" fill="#8593ab">RISK-OFF</text><text x="180" y="116" font-size="10" fill="#8593ab" text-anchor="end">RISK-ON</text></svg><div style="font-weight:800;color:${score > .3 ? "#ff4d6d" : score < -.3 ? "#2dffa2" : "#ffd23f"}">${mood}</div><div class="ev-t">Nifty ${arrow("nifty")} · VIX ${arrow("vix")} · ${Ws("Rupee", "রুপি")} ${pc("usdinr") > 0 ? "▼" : "▲"} · Gold ${arrow("gold")}</div></div></div>
       <div><h2>🔥 ${W("Heatmap", "হিটম্যাপ")}</h2><div class="card heat">${D.prices.map(p => { const c = p.pct || 0, a = Math.min(Math.abs(c) / 2, 1), col = c >= 0 ? "45,255,162" : "255,77,109";
         return `<a class="hc" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener" style="background:rgba(${col},${.08 + a * .32});border:1px solid rgba(${col},.4)"><b>${esc(p.name)}</b><span>${c > 0 ? "+" : ""}${c.toFixed(2)}%</span></a>`; }).join("")}</div></div></div>`;
-    h += liveChartsCard();
     h += `<h2>⏰ ${W("Coming up", "আসছে")}<button class="more" data-go="cal">${Ws("Calendar →", "ক্যালেন্ডার →")}</button></h2><div class="card tl">${up.filter(e => EVENTS[e.id].imp >= 2).slice(nx ? 1 : 0, 9).map(e => { const k = EVENTS[e.id];
       return `<div class="tli${k.imp === 3 ? " big" : ""}" data-go="cal"><span class="tm">${fmtT(e.ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(e.ts)} IST ${k.ctry} · <span class="cd">${until(e.ts) || ""}</span></span><b>${w(k.n)}</b></div>`; }).join("") || `<div class="empty">—</div>`}</div>`;
     h += `</div><div class="colB">`;
@@ -1719,6 +1783,7 @@ const V = {
   },
   eco() { return ecoView(); },
   metal() { return metalView(); },
+  chart() { return chartView(); },
   cal() {
     let h = `<h2>🗓️ ${W("Release calendar (IST)", "রিলিজ ক্যালেন্ডার (IST)")}</h2>${chips()}${(() => { const act = Object.entries(ALERTS).filter(([k]) => new Date(k.split("|")[1]) > Date.now() - 5 * 60000);
       return act.length ? `<div class="card alist"><b>🔔 ${Ws("Your alerts", "আপনার অ্যালার্ট")}</b>${act.map(([k, v]) => { const [id, ts] = k.split("|"); return `<div class="arow"><span>${EVENTS[id] ? ws(EVENTS[id].n) : id}<small>${fmtT(ts, {weekday: "short", day: "numeric", month: "short"})} · ${hm(ts)} · ${v.mode === "rep3" ? Ws("3 times", "৩ বার") : Ws("one time", "একবার")}</small></span><button class="bell on" data-bell="${esc(k)}">✎</button></div>`; }).join("")}</div>` : `<div class="note" style="margin:6px 0">🔕 ${Ws("Tap the bell on any upcoming release to get an alert before it.", "যেকোনো আসন্ন রিলিজের ঘণ্টায় ট্যাপ করে আগে অ্যালার্ট নিন।")}</div>`; })()}
@@ -1763,6 +1828,7 @@ const NAV = [["today", {en: "Today", bn: "আজ"}, '<path d="M3 11l9-7 9 7v9a1 
   ["sig", {en: "Signals", bn: "সংকেত"}, '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'],
   ["fut", {en: "Futures", bn: "ফিউচার"}, '<path d="M3 17l5-5 4 3 8-8"/><path d="M14 7h6v6"/>'],
   ["eco", {en: "Economy", bn: "অর্থনীতি"}, '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.3 3 14.7 0 18M12 3c-3 3.3-3 14.7 0 18"/>'],
+  ["chart", {en: "Live Chart", bn: "লাইভ চার্ট"}, '<path d="M4 19h16"/><path d="M7 16V9M7 9h0M12 14V5M17 17v-6"/><path d="M6 9h2M11 5h2M16 11h2"/>'],
   ["metal", {en: "Metals", bn: "ধাতু"}, '<path d="M4 18l3-9h10l3 9z"/><path d="M8 9l1.5-4h5L16 9"/>'],
   ["cal", {en: "Calendar", bn: "ক্যালেন্ডার"}, '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],
   ["data", {en: "Data", bn: "ডেটা"}, '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
@@ -1873,6 +1939,8 @@ document.addEventListener("click", e => {
     const del = e.target.dataset.lcdel;
     if (del) { LCH.mine = LCH.mine.filter(x => x !== del); lcSave(); if (LCH.s === del) LCH.s = "^NSEI"; LCH.data = null; render(); return; }
     LCH.s = t.dataset.lcs; LCH.data = null; render(); return; }
+  if (t.dataset.lct) { LCH.type = t.dataset.lct; lsSet("ml-chart-type", LCH.type); const b = document.getElementById("lcbody"); if (b) { b.innerHTML = lcBody(); lcBind(); } document.querySelectorAll("[data-lct]").forEach(x => x.setAttribute("aria-pressed", x.dataset.lct === LCH.type)); return; }
+  if (t.dataset.cmpr) { CMP.r = t.dataset.cmpr; render(); return; }
   if (t.dataset.lcr) { LCH.r = t.dataset.lcr; LCH.data = null; render(); return; }
   if (t.dataset.lcadd) { const v = (document.getElementById("lcin").value || "").trim().toUpperCase().replace(/[^A-Z0-9&_-]/g, ""); if (!v) return;
     const s = v + ".NS"; if (!LCH.mine.includes(s)) { LCH.mine.push(s); lcSave(); } LCH.s = s; LCH.data = null; render(); return; }
