@@ -1,3 +1,5 @@
-import json,urllib.request,time
-d=json.loads(urllib.request.urlopen(f"https://shantanubhoumik66-afk.github.io/Macrolens/data/charts.json?x={time.time()}",timeout=30).read())
-print("C",d["updated"],{k:len(v["rows"]) for k,v in d["c"].items()})
+import sys,traceback;sys.path.insert(0,"scripts")
+import fetch
+for s,r,i in (("^NSEI","1d","5m"),("GC=F","6mo","1d")):
+    try: d=fetch._yahoo_chart(s,r,i); print("OK",s,r,len(d["rows"]),d["prev"],d["rows"][-1])
+    except Exception: print("ERR",s,traceback.format_exc()[-600:].replace("\n"," | "))

@@ -1476,7 +1476,7 @@ def fetch_metal_news(M):
 # ---------- key releases by country (Economy → Data status): previous, current, next release ----------
 KR_IND = [("mpmi", "manufacturing-pmi"), ("spmi", "services-pmi"), ("jobs", {"US": "non-farm-payrolls", "*": "unemployment-rate"}), ("cpi", "consumer-price-index-cpi"),
           ("core_mom", "core-inflation-rate-mom"), ("core_yoy", "core-inflation-rate"), ("infl_mom", "inflation-rate-mom"), ("infl_yoy", "inflation-cpi"),
-          ("gdp", "gdp-growth"), ("rate", "interest-rate"), ("cars", {"US": "total-vehicle-sales", "*": "car-registrations"})]
+          ("gdp", {"IN": "gdp-growth-annual", "*": "gdp-growth"}), ("rate", "interest-rate"), ("cars", {"US": "total-vehicle-sales", "*": "car-registrations"})]
 KR_C = {"IN": "india", "US": "united-states", "CN": "china", "JP": "japan"}
 KR_SIB = {"cpi": "infl_yoy", "core_mom": "core_yoy", "core_yoy": "infl_yoy", "infl_mom": "infl_yoy"}  # released together
 
@@ -1490,8 +1490,14 @@ def _bizday(y, m, n):  # n-th weekday of a month
         d += timedelta(days=1)
 
 
-def _kr_estimate(key, c, per):
+def _kr_estimate(key, c, per, rel=None):
     """Next release when the page has no calendar row: rule of thumb from the usual schedule (marked approximate)."""
+    if rel and key not in ("mpmi", "spmi", "cars", "rate"):  # same day next month (quarterly: +3 months)
+        t = datetime.fromisoformat(rel); q = bool(per and ("Q" in per or key == "gdp")); n = 3 if q else 1
+        while t <= NOW:
+            mo = t.month - 1 + n; y = t.year + mo // 12; mo = mo % 12 + 1
+            t = t.replace(year=y, month=mo, day=min(t.day, 28))
+        return t.isoformat()
     if not per or len(per) < 7 or "Q" in per: return None
     y, m = int(per[:4]), int(per[5:7]); y2, m2 = (y + (m == 12), m % 12 + 1)  # month after the reference month = release month of the latest figure
     y3, m3 = (y2 + (m2 == 12), m2 % 12 + 1)  # the next figure comes out one month later
@@ -1543,10 +1549,48 @@ def fetch_keyrel():
             sib = rows.get(KR_SIB.get(key, ""), {})
             if sib.get("next") and not sib.get("nest"): row["next"], row["nest"] = sib["next"], False
             else:
-                e = _kr_estimate(key, c, row.get("per"))
+                e = _kr_estimate(key, c, row.get("per"), row.get("rel"))
                 if e: row["next"], row["nest"] = e, True
     save("keyrel.json", K)
     ok("keyrel", f"{n_chk} checked, {n_fail} unavailable")
+
+
+# ---------- charts for the Today tab (server copy; the live helper's /chart route is faster and covers any stock) ----------
+CHART_SYMS = ["^NSEI", "^NSEBANK", "^BSESN", "GC=F", "^IXIC", "DX-Y.NYB", "^TNX", "SI=F", "CL=F"]
+
+
+def _yahoo_chart(sym, rg, iv):
+    u = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range={'5d' if rg == '1d' else rg}&interval={iv}"
+    res = json.loads(get(u, timeout=20, tries=1))["chart"]["result"][0]
+    q, t, m = res["indicators"]["quote"][0], res.get("timestamp") or [], res["meta"]
+    rows = [[t[i], q["open"][i], q["high"][i], q["low"][i], q["close"][i]] for i in range(len(t)) if q.get("close") and q["close"][i] is not None]
+    rows = [[r[0]] + [round(x, 4) if x is not None else None for x in r[1:]] for r in rows]
+    prev = m.get("chartPreviousClose")
+    if rg == "1d" and rows:
+        off = m.get("gmtoffset") or 0
+        day = lambda x: datetime.fromtimestamp(x + off, timezone.utc).date()
+        last = day(rows[-1][0]); keep = [r for r in rows if day(r[0]) == last]
+        if len(rows) > len(keep): prev = rows[len(rows) - len(keep) - 1][4]
+        rows = keep
+    return {"ok": True, "s": sym, "r": rg, "ts": NOW.isoformat(), "name": m.get("longName") or m.get("shortName") or sym, "cur": m.get("currency"),
+            "tz": m.get("exchangeTimezoneName"), "price": m.get("regularMarketPrice"), "prev": prev, "rows": rows}
+
+
+def fetch_charts():
+    prev = load_prev("charts.json") or {}
+    C = {"updated": NOW.isoformat(), "c": prev.get("c", {})}
+    nf = 0
+    for s_ in CHART_SYMS:
+        for rg, iv in (("1d", "5m"), ("6mo", "1d")):
+            k = s_ + "|" + rg
+            if rg == "6mo" and k in C["c"] and (NOW - datetime.fromisoformat(C["c"][k]["ts"])).total_seconds() < 6 * 3600 and not FORCE: continue
+            try:
+                C["c"][k] = _yahoo_chart(s_, rg, iv)
+            except Exception as e:
+                nf += 1
+            time.sleep(.3)
+    save("charts.json", C)
+    (bad if nf > 6 else ok)("charts", f"{len(CHART_SYMS) * 2 - nf} chart series")
 
 
 def fetch_metals():
@@ -1644,6 +1688,10 @@ if __name__ == "__main__":
             for fn, v in keep.items():
                 if fn != "status.json": save(fn, v)
             fetch_futures()
+            try:
+                fetch_charts()
+            except Exception as e:
+                bad("charts", e)
             st = keep["status.json"]; st.setdefault("sources", {}).update(STATUS); save("status.json", st)
             print("done: futures live refresh"); sys.exit(0)
         FUT_ONLY = False
@@ -1659,6 +1707,10 @@ if __name__ == "__main__":
         fetch_keyrel()
     except Exception as e:
         bad("keyrel", e)
+    try:
+        fetch_charts()
+    except Exception as e:
+        bad("charts", e)
     if FAST:
         st = load_prev("status.json").get("sources", {}); st.update(STATUS); STATUS.clear(); STATUS.update(st)
     save("status.json", {"updated": NOW.isoformat(), "sources": STATUS, "fast": FAST})
