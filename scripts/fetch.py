@@ -1688,10 +1688,6 @@ if __name__ == "__main__":
             for fn, v in keep.items():
                 if fn != "status.json": save(fn, v)
             fetch_futures()
-            try:
-                fetch_charts()
-            except Exception as e:
-                bad("charts", e)
             st = keep["status.json"]; st.setdefault("sources", {}).update(STATUS); save("status.json", st)
             print("done: futures live refresh"); sys.exit(0)
         FUT_ONLY = False
@@ -1707,10 +1703,7 @@ if __name__ == "__main__":
         fetch_keyrel()
     except Exception as e:
         bad("keyrel", e)
-    try:
-        fetch_charts()
-    except Exception as e:
-        bad("charts", e)
+    # fetch_charts() is off: Yahoo answers GitHub's servers with "429 Too Many Requests"; charts come from the live helper's /chart route
     if FAST:
         st = load_prev("status.json").get("sources", {}); st.update(STATUS); STATUS.clear(); STATUS.update(st)
     save("status.json", {"updated": NOW.isoformat(), "sources": STATUS, "fast": FAST})

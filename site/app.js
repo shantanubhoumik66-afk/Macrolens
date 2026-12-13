@@ -262,7 +262,7 @@ async function lcLoad() {
     const sc = D.charts && D.charts.c && D.charts.c[s + "|" + r];
     if (sc) { LCH.data = sc; LCH.src = "server"; LCH.err = null; }
     else { LCH.data = null; LCH.src = null;
-      LCH.err = LCH.mine.includes(s) || !["1d", "6mo"].includes(r) ? Ws("This chart needs the updated live helper (Cloudflare) — see the note in the app's Data status tab. Nifty, gold, Nasdaq etc. work now in 1D and 6M.", "এই চার্টের জন্য লাইভ হেল্পার আপডেট দরকার। Nifty, gold, Nasdaq ইত্যাদি এখন 1D ও 6M-এ চলে।") : Ws("Chart not available right now.", "এখন চার্ট পাওয়া যাচ্ছে না।"); }
+      LCH.err = Ws("Live charts need the updated live helper on Cloudflare (paste the new helper code once). Meanwhile tap TradingView ↗ below to see this chart live.", "লাইভ চার্টের জন্য Cloudflare-এর লাইভ হেল্পার আপডেট দরকার (নতুন কোড একবার পেস্ট করুন)। ততক্ষণ নিচের TradingView ↗ চেপে লাইভ চার্ট দেখুন।"); }
   }
   LCH.busy = false;
   if (s === LCH.s && r === LCH.r) { const b = document.getElementById("lcbody"); if (b) { b.innerHTML = lcBody(); lcBind(); } }
